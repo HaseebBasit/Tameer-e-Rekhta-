@@ -1,7 +1,7 @@
 import { MetadataRoute } from "next";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = "https://tameererekhta.org";
+  const baseUrl = "https://tameer-e-rekhta.vercel.app";
 
   const routes = [
     "",
@@ -13,6 +13,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/donate",
     "/contact",
     "/team",
+    "/privacy",
+    "/terms",
   ];
 
   return routes.map((route) => ({

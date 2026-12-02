@@ -174,7 +174,17 @@ export const Footer: React.FC = () => {
 
         {/* Bottom Bar */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-gray-500">
-          <p>&copy; 2026 Ta&apos;meer-e-Rekhta. All Rights Reserved.</p>
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-5 gap-y-2">
+            <p>&copy; 2026 Ta&apos;meer-e-Rekhta. All Rights Reserved.</p>
+            <div className="flex items-center gap-4 text-gray-400">
+              <Link href="/privacy" className="hover:text-brand-lime transition-colors">
+                Privacy Policy
+              </Link>
+              <Link href="/terms" className="hover:text-brand-lime transition-colors">
+                Terms of Service
+              </Link>
+            </div>
+          </div>
           <p className="flex items-center gap-1 text-gray-400 hover:text-brand-lime transition-colors">
             <span>Made by</span>
             <span className="font-semibold text-gray-200">Haseeb Basit</span>
