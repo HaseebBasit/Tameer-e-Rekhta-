@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo, Suspense } from "reac
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
-import { fetchWithAuth } from "@/lib/api";
+import { fetchWithAuth, getSessionToken } from "@/lib/api";
 import { canPublishMediaGallery, normalizeDesignation, getDesignationDisplayName } from "@/lib/authorization";
 import {
   Image as ImageIcon,
@@ -37,6 +37,9 @@ import {
   ShieldCheck,
   Lock,
   Download,
+  Trash2,
+  UploadCloud,
+  File,
 } from "lucide-react";
 
 interface MediaMetrics {
@@ -90,6 +93,10 @@ interface MediaAsset {
   description?: string;
   caption?: string;
   fileType: "image" | "video" | "document" | "audio";
+  originalName?: string;
+  mimeType?: string;
+  size?: number;
+  storageKey?: string;
   url: string;
   thumbnailUrl?: string;
   tags?: string[];
@@ -127,15 +134,25 @@ function MediaDashboardContent() {
   const [filterType, setFilterType] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  // Upload Asset Modal
+  // Upload Asset Modal State
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadTitle, setUploadTitle] = useState("");
   const [uploadDesc, setUploadDesc] = useState("");
   const [uploadCaption, setUploadCaption] = useState("");
-  const [uploadFileType, setUploadFileType] = useState<"image" | "video" | "document">("image");
-  const [uploadUrl, setUploadUrl] = useState("");
+  const [uploadFileType, setUploadFileType] = useState<"image" | "video" | "document" | "audio">("image");
   const [uploadTags, setUploadTags] = useState("");
-  const [uploading, setUploading] = useState(false);
+
+  // Real File Upload & Cloudflare R2 State
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadPhase, setUploadPhase] = useState<"idle" | "session" | "uploading" | "saving" | "complete" | "error">("idle");
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  // Asset Deletion State
+  const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
 
   // Asset Preview Modal
   const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
@@ -309,48 +326,308 @@ function MediaDashboardContent() {
     }
   };
 
-  // Handle Upload Media Asset
+  // Format file size helper
+  const formatFileSize = (bytes?: number) => {
+    if (!bytes || bytes === 0) return "0 B";
+    const k = 1024;
+    const sizes = ["B", "KB", "MB", "GB"];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
+  };
+
+  // Handle local file selection or drop
+  const handleFileSelect = (file: File) => {
+    setUploadError(null);
+    setUploadPhase("idle");
+    setUploadProgress(0);
+
+    let detectedType: "image" | "video" | "document" | "audio" = "image";
+    if (file.type.startsWith("video/") || /\.(mp4|webm|mov)$/i.test(file.name)) {
+      detectedType = "video";
+    } else if (file.type.startsWith("audio/") || /\.(mp3|wav|m4a)$/i.test(file.name)) {
+      detectedType = "audio";
+    } else if (
+      file.type === "application/pdf" ||
+      file.type === "application/msword" ||
+      file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+      /\.(pdf|doc|docx)$/i.test(file.name)
+    ) {
+      detectedType = "document";
+    } else if (file.type.startsWith("image/") || /\.(png|jpg|jpeg|webp)$/i.test(file.name)) {
+      detectedType = "image";
+    }
+
+    const maxSizes: Record<string, number> = {
+      image: 20 * 1024 * 1024,
+      audio: 25 * 1024 * 1024,
+      document: 25 * 1024 * 1024,
+      video: 100 * 1024 * 1024,
+    };
+    const maxAllowed = maxSizes[detectedType] || 25 * 1024 * 1024;
+    if (file.size > maxAllowed) {
+      const maxMb = Math.round(maxAllowed / (1024 * 1024));
+      setUploadError(`File size exceeds the ${maxMb}MB limit for ${detectedType}s.`);
+      return;
+    }
+
+    setSelectedFile(file);
+    setUploadFileType(detectedType);
+
+    if (!uploadTitle.trim()) {
+      const nameWithoutExt = file.name.replace(/\.[^/.]+$/, "").replace(/[_-]/g, " ");
+      setUploadTitle(nameWithoutExt.charAt(0).toUpperCase() + nameWithoutExt.slice(1));
+    }
+
+    if (file.type.startsWith("image/")) {
+      const url = URL.createObjectURL(file);
+      setFilePreviewUrl(url);
+    } else {
+      setFilePreviewUrl(null);
+    }
+  };
+
+  // Reset upload modal fields
+  const resetUploadModal = () => {
+    setSelectedFile(null);
+    if (filePreviewUrl) {
+      URL.revokeObjectURL(filePreviewUrl);
+      setFilePreviewUrl(null);
+    }
+    setUploadTitle("");
+    setUploadDesc("");
+    setUploadCaption("");
+    setUploadTags("");
+    setUploadProgress(0);
+    setUploadPhase("idle");
+    setUploadError(null);
+    setIsDragging(false);
+  };
+
+  // Handle Real Cloudflare R2 Direct Upload
   const handleUploadMedia = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uploadTitle.trim() || !uploadUrl.trim()) return;
+    if (!selectedFile) {
+      setUploadError("Please select or drop a file to upload.");
+      return;
+    }
+    if (!uploadTitle.trim()) {
+      setUploadError("Asset title is required.");
+      return;
+    }
 
     try {
-      setUploading(true);
-      const res = await fetchWithAuth("/media", {
+      setUploadError(null);
+      setUploadPhase("session");
+      setUploadProgress(5);
+
+      // Step 1: Request authorized upload session & presigned URL from backend
+      const sessionRes = await fetchWithAuth("/media/upload-session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          fileName: selectedFile.name,
+          fileSize: selectedFile.size,
+          mimeType: selectedFile.type || "application/octet-stream",
+          fileType: uploadFileType,
+          title: uploadTitle.trim(),
+        }),
+      });
+
+      if (!sessionRes.ok) {
+        const errData = await sessionRes.json().catch(() => ({}));
+        throw new Error(errData?.error || "Failed to initialize Cloudflare R2 upload session.");
+      }
+
+      const sessionData = await sessionRes.json();
+      const { uploadUrl, statusUrl, storageKey, provider, resumable, chunkSizeBytes } = sessionData;
+      const isDirectDriveUpload =
+        provider === "google_drive" ||
+        (typeof uploadUrl === "string" &&
+          (uploadUrl.startsWith("/api/") || uploadUrl.includes("/api/media/google-drive/upload/")));
+      const providerLabel = provider === "google_drive" ? "Google Drive" : "Media Bank Storage";
+
+      // Step 2: Binary upload (direct presigned PUT for R2, or direct-to-backend streaming/resumable PUT for Google Drive)
+      setUploadPhase("uploading");
+      setUploadProgress(10);
+
+      const uploadSingleRequest = (targetUrl: string, payload: Blob, contentRange?: string, offsetBase = 0) =>
+        new Promise<any>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("PUT", targetUrl);
+          xhr.setRequestHeader("Content-Type", selectedFile.type || "application/octet-stream");
+
+          if (isDirectDriveUpload) {
+            xhr.withCredentials = true;
+            xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+            const sessionToken = getSessionToken();
+            if (sessionToken) {
+              xhr.setRequestHeader("Authorization", `Bearer ${sessionToken}`);
+            }
+            if (contentRange) {
+              xhr.setRequestHeader("Content-Range", contentRange);
+            }
+          }
+
+          xhr.upload.onprogress = (evt) => {
+            if (evt.lengthComputable && selectedFile.size > 0) {
+              const loadedTotal = Math.min(selectedFile.size, offsetBase + evt.loaded);
+              const percent = 10 + Math.round((loadedTotal / selectedFile.size) * 75);
+              setUploadProgress(percent);
+            }
+          };
+
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              try {
+                resolve(xhr.responseText ? JSON.parse(xhr.responseText) : {});
+              } catch {
+                resolve({});
+              }
+            } else {
+              let serverMsg = "";
+              let errorCode = "";
+              try {
+                const parsed = JSON.parse(xhr.responseText || "{}");
+                serverMsg = parsed?.error || "";
+                errorCode = parsed?.code || "";
+              } catch {
+                serverMsg = "";
+              }
+              const err: any = new Error(
+                serverMsg || `Storage rejected upload with status ${xhr.status}: ${xhr.statusText || "Upload failed"}`
+              );
+              err.status = xhr.status;
+              err.code = errorCode;
+              reject(err);
+            }
+          };
+
+          xhr.onerror = () => {
+            const err: any = new Error(`Network error during upload to ${providerLabel}. Verify connection and CORS policy.`);
+            err.retriable = true;
+            reject(err);
+          };
+
+          xhr.ontimeout = () => {
+            const err: any = new Error("Storage upload timed out. Please try again.");
+            err.retriable = true;
+            reject(err);
+          };
+
+          xhr.send(payload);
+        });
+
+      const chunkSize = typeof chunkSizeBytes === "number" && chunkSizeBytes > 0 ? chunkSizeBytes : 4 * 1024 * 1024;
+      if (isDirectDriveUpload && resumable && selectedFile.size > chunkSize) {
+        let offset = 0;
+        let attempts = 0;
+        while (offset < selectedFile.size) {
+          const end = Math.min(offset + chunkSize, selectedFile.size);
+          const slice = selectedFile.slice(offset, end);
+          const contentRange = `bytes ${offset}-${end - 1}/${selectedFile.size}`;
+          try {
+            const chunkRes = await uploadSingleRequest(uploadUrl, slice, contentRange, offset);
+            offset = typeof chunkRes?.nextExpectedOffset === "number" ? chunkRes.nextExpectedOffset : end;
+            attempts = 0;
+          } catch (chunkErr: any) {
+            const canRetry =
+              attempts < 2 &&
+              statusUrl &&
+              (chunkErr?.retriable || chunkErr?.status === 409 || chunkErr?.status === 499 || chunkErr?.status >= 500);
+            if (!canRetry) {
+              throw chunkErr;
+            }
+            attempts++;
+            const sessionToken = getSessionToken();
+            const stRes = await fetch(statusUrl, {
+              method: "GET",
+              credentials: "include",
+              headers: {
+                "X-Requested-With": "XMLHttpRequest",
+                ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+              },
+            });
+            if (!stRes.ok) throw chunkErr;
+            const stJson = await stRes.json();
+            offset = typeof stJson?.nextExpectedOffset === "number" ? stJson.nextExpectedOffset : offset;
+          }
+        }
+      } else {
+        await uploadSingleRequest(uploadUrl, selectedFile);
+      }
+
+      // Step 3: Complete upload and persist metadata to MongoDB Atlas
+      setUploadPhase("saving");
+      setUploadProgress(90);
+
+      const completeRes = await fetchWithAuth("/media/complete-upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storageKey,
           title: uploadTitle.trim(),
           description: uploadDesc.trim(),
           caption: uploadCaption.trim(),
           fileType: uploadFileType,
-          url: uploadUrl.trim(),
+          originalName: selectedFile.name,
+          mimeType: selectedFile.type || "application/octet-stream",
+          size: selectedFile.size,
           tags: uploadTags.split(",").map((t) => t.trim()).filter(Boolean),
           publicationStatus: isHeadPublisher ? "published" : "pending_review",
         }),
       });
 
-      if (res.ok) {
-        setActionSuccess(
-          isHeadPublisher
-            ? "Media asset recorded and published to internal gallery."
-            : "Media asset submitted for Head of Media review."
-        );
+      if (!completeRes.ok) {
+        const errData = await completeRes.json().catch(() => ({}));
+        throw new Error(errData?.error || "Failed to persist asset record in database.");
+      }
+
+      setUploadProgress(100);
+      setUploadPhase("complete");
+      setActionSuccess(
+        isHeadPublisher
+          ? `Media deliverable successfully uploaded to ${providerLabel} and published to gallery.`
+          : `Media deliverable successfully uploaded to ${providerLabel} and submitted for review.`
+      );
+
+      setTimeout(async () => {
         setShowUploadModal(false);
-        setUploadTitle("");
-        setUploadDesc("");
-        setUploadCaption("");
-        setUploadUrl("");
-        setUploadTags("");
+        resetUploadModal();
+        await fetchMediaData();
+      }, 1000);
+    } catch (err: any) {
+      setUploadPhase("error");
+      setUploadError(err.message || "Upload process failed.");
+    }
+  };
+
+  // Handle Safe Deletion of Media Asset
+  const handleDeleteAsset = async (asset: MediaAsset) => {
+    const id = asset._id || asset.id;
+    if (!id) return;
+
+    if (!window.confirm(`Are you sure you want to permanently delete '${asset.title}'? This will remove the file from Cloudflare R2 and delete its database record.`)) {
+      return;
+    }
+
+    try {
+      setDeletingAssetId(id);
+      const res = await fetchWithAuth(`/media/${id}?permanent=true`, {
+        method: "DELETE",
+      });
+
+      if (res.ok) {
+        setActionSuccess(`Media asset '${asset.title}' was safely deleted from storage and database.`);
+        setPreviewAsset(null);
         await fetchMediaData();
       } else {
-        const errData = await res.json();
-        setError(errData?.error || "Failed to upload asset.");
+        const errData = await res.json().catch(() => ({}));
+        setError(errData?.error || "Failed to delete media asset.");
       }
     } catch {
-      setError("Failed to upload media asset.");
+      setError("Network error while deleting media asset.");
     } finally {
-      setUploading(false);
+      setDeletingAssetId(null);
     }
   };
 
@@ -822,6 +1099,11 @@ function MediaDashboardContent() {
                         <FileText className="w-8 h-8 mb-1" />
                         <span className="text-2xs uppercase font-bold tracking-wider">Vector / Doc</span>
                       </div>
+                    ) : asset.fileType === "audio" ? (
+                      <div className="flex flex-col items-center justify-center text-gray-400 group-hover:text-[#800F35]">
+                        <File className="w-8 h-8 mb-1" />
+                        <span className="text-2xs uppercase font-bold tracking-wider">Audio Asset</span>
+                      </div>
                     ) : (
                       <img
                         src={asset.url}
@@ -1157,21 +1439,122 @@ function MediaDashboardContent() {
       )}
 
       {/* ------------------------------------------------------------- */}
-      {/* MODAL: UPLOAD MEDIA ASSET */}
+      {/* MODAL: UPLOAD MEDIA ASSET (Cloudflare R2 Direct Upload) */}
       {/* ------------------------------------------------------------- */}
       {showUploadModal && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-200">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-200 overflow-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <h3 className="font-bold text-sm text-[#17243A] flex items-center gap-1.5">
-                <Upload className="w-4 h-4 text-[#800F35]" /> Upload Creative Deliverable
+                <UploadCloud className="w-4 h-4 text-[#800F35]" /> Upload to Media Bank
               </h3>
-              <button onClick={() => setShowUploadModal(false)} className="text-gray-400 hover:text-gray-600">
+              <button
+                onClick={() => {
+                  if (uploadPhase !== "uploading" && uploadPhase !== "saving") {
+                    setShowUploadModal(false);
+                    resetUploadModal();
+                  }
+                }}
+                disabled={uploadPhase === "uploading" || uploadPhase === "saving"}
+                className="text-gray-400 hover:text-gray-600 disabled:opacity-30"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleUploadMedia} className="mt-4 space-y-3.5 text-xs">
+            <form onSubmit={handleUploadMedia} className="mt-4 space-y-4 text-xs">
+              {/* Drag & Drop Zone */}
+              <div>
+                <label className="block font-bold text-gray-700 mb-1.5">
+                  Select Deliverable File *
+                </label>
+                <input
+                  type="file"
+                  ref={fileInputRef}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleFileSelect(file);
+                  }}
+                  accept="image/png,image/jpeg,image/jpg,image/webp,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/mp3,audio/wav,audio/mp4,audio/x-m4a,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  className="hidden"
+                />
+
+                {!selectedFile ? (
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragging(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragging(false);
+                      const file = e.dataTransfer.files?.[0];
+                      if (file) handleFileSelect(file);
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition ${
+                      isDragging
+                        ? "border-[#800F35] bg-[#800F35]/5"
+                        : "border-gray-200 hover:border-[#800F35]/50 bg-gray-50/50"
+                    }`}
+                  >
+                    <UploadCloud className="w-8 h-8 text-[#800F35] mx-auto mb-2 opacity-80" />
+                    <p className="font-bold text-xs text-gray-700">
+                      Drag & drop your file here, or <span className="text-[#800F35] underline">browse</span>
+                    </p>
+                    <p className="text-3xs text-gray-400 mt-1">
+                      Images (≤20MB) • Documents & PDFs (≤25MB) • Videos (≤100MB)
+                    </p>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-200">
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      {filePreviewUrl ? (
+                        <img
+                          src={filePreviewUrl}
+                          alt="preview"
+                          className="w-12 h-12 object-cover rounded-lg border border-gray-200 shrink-0"
+                        />
+                      ) : uploadFileType === "video" ? (
+                        <div className="w-12 h-12 bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center shrink-0">
+                          <Video className="w-6 h-6" />
+                        </div>
+                      ) : (
+                        <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-lg flex items-center justify-center shrink-0">
+                          <FileText className="w-6 h-6" />
+                        </div>
+                      )}
+
+                      <div className="overflow-hidden">
+                        <p className="font-bold text-xs text-gray-800 truncate">{selectedFile.name}</p>
+                        <p className="text-3xs text-gray-400 mt-0.5">
+                          {formatFileSize(selectedFile.size)} • <span className="uppercase font-semibold text-[#800F35]">{uploadFileType}</span>
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={uploadPhase === "uploading" || uploadPhase === "saving"}
+                      onClick={() => {
+                        setSelectedFile(null);
+                        if (filePreviewUrl) URL.revokeObjectURL(filePreviewUrl);
+                        setFilePreviewUrl(null);
+                      }}
+                      className="text-gray-400 hover:text-red-600 p-1 rounded-lg transition disabled:opacity-30"
+                      title="Remove file"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Form Metadata Fields */}
               <div>
                 <label className="block font-bold text-gray-700 mb-1">Asset Title *</label>
                 <input
@@ -1180,7 +1563,8 @@ function MediaDashboardContent() {
                   placeholder="e.g. Annual Mushaira 2026 Stage Banner"
                   value={uploadTitle}
                   onChange={(e) => setUploadTitle(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#800F35]"
+                  disabled={uploadPhase === "uploading" || uploadPhase === "saving"}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#800F35] disabled:bg-gray-100"
                 />
               </div>
 
@@ -1190,11 +1574,13 @@ function MediaDashboardContent() {
                   <select
                     value={uploadFileType}
                     onChange={(e) => setUploadFileType(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#800F35]"
+                    disabled={uploadPhase === "uploading" || uploadPhase === "saving"}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#800F35] disabled:bg-gray-100"
                   >
                     <option value="image">Image / Graphic</option>
                     <option value="video">Video Reel</option>
-                    <option value="document">Vector / PDF</option>
+                    <option value="audio">Audio / Voice</option>
+                    <option value="document">Vector / Document</option>
                   </select>
                 </div>
                 <div>
@@ -1204,21 +1590,10 @@ function MediaDashboardContent() {
                     placeholder="calligraphy, banner"
                     value={uploadTags}
                     onChange={(e) => setUploadTags(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#800F35]"
+                    disabled={uploadPhase === "uploading" || uploadPhase === "saving"}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#800F35] disabled:bg-gray-100"
                   />
                 </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-gray-700 mb-1">Media URL *</label>
-                <input
-                  type="url"
-                  required
-                  placeholder="https://... or /images/banner.jpg"
-                  value={uploadUrl}
-                  onChange={(e) => setUploadUrl(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#800F35]"
-                />
               </div>
 
               <div>
@@ -1228,24 +1603,88 @@ function MediaDashboardContent() {
                   placeholder="Brief descriptive note for repository indexing..."
                   value={uploadCaption}
                   onChange={(e) => setUploadCaption(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#800F35]"
+                  disabled={uploadPhase === "uploading" || uploadPhase === "saving"}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 focus:outline-none focus:ring-2 focus:ring-[#800F35] disabled:bg-gray-100"
                 />
               </div>
+
+              {/* Progress Indicator */}
+              {uploadPhase !== "idle" && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex justify-between text-3xs font-semibold text-gray-600">
+                    <span>
+                      {uploadPhase === "session" && "Authorizing upload session..."}
+                      {uploadPhase === "uploading" && `Uploading deliverable... ${uploadProgress}%`}
+                      {uploadPhase === "saving" && "Verifying object & saving metadata..."}
+                      {uploadPhase === "complete" && "Upload complete and persisted!"}
+                      {uploadPhase === "error" && "Upload failed"}
+                    </span>
+                    <span>{uploadProgress}%</span>
+                  </div>
+                  <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        uploadPhase === "error"
+                          ? "bg-red-500"
+                          : uploadPhase === "complete"
+                          ? "bg-emerald-500"
+                          : "bg-[#800F35]"
+                      }`}
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Error Message & Retry */}
+              {uploadError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <p className="font-semibold">Upload Error</p>
+                    <p className="text-3xs mt-0.5">{uploadError}</p>
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
                 <button
                   type="button"
-                  onClick={() => setShowUploadModal(false)}
-                  className="px-3 py-1.5 text-gray-600 font-semibold hover:bg-gray-100 rounded-xl"
+                  onClick={() => {
+                    setShowUploadModal(false);
+                    resetUploadModal();
+                  }}
+                  disabled={uploadPhase === "uploading" || uploadPhase === "saving"}
+                  className="px-3 py-1.5 text-gray-600 font-semibold hover:bg-gray-100 rounded-xl disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={uploading}
-                  className="px-4 py-1.5 bg-[#800F35] text-white font-semibold rounded-xl hover:bg-[#680C2B] transition disabled:opacity-50"
+                  disabled={
+                    !selectedFile ||
+                    !uploadTitle.trim() ||
+                    uploadPhase === "uploading" ||
+                    uploadPhase === "saving" ||
+                    uploadPhase === "complete"
+                  }
+                  className="px-4 py-1.5 bg-[#800F35] text-white font-semibold rounded-xl hover:bg-[#680C2B] transition disabled:opacity-50 flex items-center gap-1.5"
                 >
-                  {uploading ? "Saving..." : isHeadPublisher ? "Publish Asset" : "Submit for Review"}
+                  {uploadPhase === "uploading" || uploadPhase === "saving" ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      Uploading ({uploadProgress}%)
+                    </>
+                  ) : uploadPhase === "error" ? (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Retry Upload
+                    </>
+                  ) : isHeadPublisher ? (
+                    "Publish Asset"
+                  ) : (
+                    "Submit for Review"
+                  )}
                 </button>
               </div>
             </form>
@@ -1359,7 +1798,14 @@ function MediaDashboardContent() {
         <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in">
           <div className="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-2xl border border-gray-200 overflow-hidden">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <h3 className="font-bold text-sm text-[#17243A] truncate">{previewAsset.title}</h3>
+              <div className="overflow-hidden pr-3">
+                <h3 className="font-bold text-sm text-[#17243A] truncate">{previewAsset.title}</h3>
+                <p className="text-3xs text-gray-400 mt-0.5 truncate">
+                  {previewAsset.originalName || previewAsset.title}
+                  {previewAsset.size ? ` • ${formatFileSize(previewAsset.size)}` : ""}
+                  {previewAsset.uploadedByName ? ` • By ${previewAsset.uploadedByName}` : ""}
+                </p>
+              </div>
               <button onClick={() => setPreviewAsset(null)} className="text-gray-400 hover:text-gray-600 p-1">
                 <X className="w-5 h-5" />
               </button>
@@ -1367,39 +1813,104 @@ function MediaDashboardContent() {
 
             <div className="mt-3 max-h-[60vh] overflow-hidden rounded-xl flex items-center justify-center bg-black/5">
               {previewAsset.fileType === "image" ? (
-                <img src={previewAsset.url} alt={previewAsset.title} className="max-h-[55vh] object-contain" />
+                <img
+                  src={previewAsset.url}
+                  alt={previewAsset.title}
+                  className="max-h-[55vh] object-contain rounded-lg shadow-xs"
+                />
+              ) : previewAsset.fileType === "video" ? (
+                <div className="w-full flex items-center justify-center bg-black rounded-xl overflow-hidden p-1">
+                  <video
+                    src={previewAsset.url}
+                    controls
+                    className="max-h-[55vh] max-w-full rounded-lg"
+                    poster={previewAsset.thumbnailUrl}
+                  >
+                    Your browser does not support HTML5 video preview.
+                  </video>
+                </div>
+              ) : previewAsset.fileType === "audio" ? (
+                <div className="py-10 px-6 text-center text-gray-500 w-full bg-gray-50/80 rounded-xl">
+                  <File className="w-12 h-12 mx-auto mb-3 text-[#800F35]" />
+                  <p className="font-bold text-xs uppercase tracking-wider text-gray-700 mb-3">
+                    {previewAsset.originalName || previewAsset.title}
+                  </p>
+                  <audio src={previewAsset.url} controls className="w-full max-w-md mx-auto">
+                    Your browser does not support HTML5 audio preview.
+                  </audio>
+                </div>
               ) : (
-                <div className="py-16 text-center text-gray-500">
-                  <Film className="w-12 h-12 mx-auto mb-2 text-gray-400" />
-                  <p className="font-bold text-xs uppercase">{previewAsset.fileType} Deliverable</p>
+                <div className="py-14 text-center text-gray-500 w-full bg-gray-50/80 rounded-xl">
+                  <FileText className="w-14 h-14 mx-auto mb-2 text-[#800F35]" />
+                  <p className="font-bold text-xs uppercase tracking-wider text-gray-700">
+                    {previewAsset.originalName || `${previewAsset.fileType} Deliverable`}
+                  </p>
+                  <p className="text-3xs text-gray-400 mt-0.5">
+                    {previewAsset.mimeType || "Document"}
+                    {previewAsset.size ? ` • ${formatFileSize(previewAsset.size)}` : ""}
+                  </p>
                   <a
                     href={previewAsset.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="mt-2 inline-flex items-center gap-1 text-xs text-[#800F35] font-semibold hover:underline"
+                    className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#800F35] text-white text-xs font-semibold rounded-xl hover:bg-[#680C2B] transition"
                   >
-                    Open Resource File <ExternalLink className="w-3 h-3" />
+                    Open Document in New Tab <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
               )}
             </div>
 
+            {previewAsset.caption && (
+              <p className="mt-3 text-xs text-gray-600 italic bg-gray-50 p-2.5 rounded-xl border border-gray-100">
+                &ldquo;{previewAsset.caption}&rdquo;
+              </p>
+            )}
+
             <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-2xs text-gray-500">
-              <div>
-                <span>Status: <strong className="uppercase">{previewAsset.publicationStatus}</strong></span>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`px-2 py-0.5 rounded-full font-bold uppercase text-3xs ${
+                    previewAsset.publicationStatus === "published"
+                      ? "bg-emerald-100 text-emerald-700"
+                      : "bg-amber-100 text-amber-700"
+                  }`}
+                >
+                  {previewAsset.publicationStatus}
+                </span>
                 {previewAsset.tags && previewAsset.tags.length > 0 && (
-                  <span className="ml-3">Tags: {previewAsset.tags.join(", ")}</span>
+                  <span className="text-gray-400 truncate max-w-xs">
+                    Tags: {previewAsset.tags.join(", ")}
+                  </span>
                 )}
               </div>
-              <a
-                href={previewAsset.url}
-                target="_blank"
-                rel="noreferrer"
-                download
-                className="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-lg flex items-center gap-1"
-              >
-                <Download className="w-3 h-3" /> Download
-              </a>
+
+              <div className="flex items-center gap-2">
+                {(isMediaLead || isSuperAdmin) && (
+                  <button
+                    onClick={() => handleDeleteAsset(previewAsset)}
+                    disabled={deletingAssetId === (previewAsset._id || previewAsset.id)}
+                    className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 font-semibold rounded-lg flex items-center gap-1 transition disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    {deletingAssetId === (previewAsset._id || previewAsset.id) ? "Deleting..." : "Delete"}
+                  </button>
+                )}
+
+                <a
+                  href={
+                    previewAsset.url?.endsWith("/view")
+                      ? previewAsset.url.replace(/\/view$/, "/download")
+                      : previewAsset.url
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  download
+                  className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-lg flex items-center gap-1 transition"
+                >
+                  <Download className="w-3 h-3" /> Download
+                </a>
+              </div>
             </div>
           </div>
         </div>

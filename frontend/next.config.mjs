@@ -39,7 +39,16 @@ const nextConfig = {
     ];
   },
   async rewrites() {
-    const backendUrl = process.env.BACKEND_API_URL || 'https://tmr-backend-6smd.onrender.com';
+    const isStagingDeploy = String(process.env.STAGING_DEPLOYMENT_MODE || '').toLowerCase().trim() === 'true';
+    const rawBackendUrl = (process.env.BACKEND_API_URL || '').trim().replace(/\/+$/, '');
+    if (isStagingDeploy) {
+      if (!rawBackendUrl || /^https:\/\/tmr-backend-6smd\.onrender\.com(\/|$)/i.test(rawBackendUrl)) {
+        throw new Error(
+          '[STAGING SAFETY GUARD] STAGING_DEPLOYMENT_MODE=true requires explicit non-production BACKEND_API_URL.'
+        );
+      }
+    }
+    const backendUrl = rawBackendUrl || 'https://tmr-backend-6smd.onrender.com';
     return [
       {
         source: '/api/auth/:path*',

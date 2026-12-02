@@ -30,6 +30,16 @@ export function getApiBaseUrl(): string {
 
   // 2. Server-side runtime (SSR / API routes): direct backend connection
   const envUrl = process.env.BACKEND_API_URL || process.env.NEXT_PUBLIC_API_URL;
+  const isStagingDeploy = String(process.env.STAGING_DEPLOYMENT_MODE || '').toLowerCase().trim() === 'true';
+  if (isStagingDeploy) {
+    const candidate = (envUrl || "").trim().replace(/\/+$/, "");
+    if (!candidate || /^https:\/\/tmr-backend-6smd\.onrender\.com(\/|$)/i.test(candidate)) {
+      throw new Error(
+        "[STAGING SAFETY GUARD] STAGING_DEPLOYMENT_MODE=true requires explicit non-production BACKEND_API_URL or NEXT_PUBLIC_API_URL."
+      );
+    }
+    return candidate.endsWith("/api") ? candidate : `${candidate}/api`;
+  }
   if (envUrl && envUrl.trim() !== "") {
     const trimmed = envUrl.trim().replace(/\/+$/, "");
     return trimmed.endsWith("/api") ? trimmed : `${trimmed}/api`;
