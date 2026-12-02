@@ -435,7 +435,7 @@ function MediaDashboardContent() {
 
       if (!sessionRes.ok) {
         const errData = await sessionRes.json().catch(() => ({}));
-        throw new Error(errData?.error || "Failed to initialize Cloudflare R2 upload session.");
+        throw new Error(errData?.error || "Failed to initialize Google Drive upload session.");
       }
 
       const sessionData = await sessionRes.json();
@@ -606,7 +606,7 @@ function MediaDashboardContent() {
     const id = asset._id || asset.id;
     if (!id) return;
 
-    if (!window.confirm(`Are you sure you want to permanently delete '${asset.title}'? This will remove the file from Cloudflare R2 and delete its database record.`)) {
+    if (!window.confirm(`Are you sure you want to permanently delete '${asset.title}'? This will remove the file from Google Drive and delete its database record.`)) {
       return;
     }
 
