@@ -2588,7 +2588,7 @@ function HRDashboardContent() {
 
       {/* MODAL: ONBOARD CANDIDATE */}
       {showOnboardModal && selectedApp && (
-        <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[55] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 animate-in zoom-in-95">
             <h3 className="text-base font-bold font-heading text-brand-pitch">Onboard Candidate as Official Staff</h3>
             <p className="text-xs text-gray-500 mt-1">Creates user account and issues secure activation credentials for <strong>{selectedApp.fullName}</strong>.</p>
@@ -2759,7 +2759,7 @@ function HRDashboardContent() {
 
       {/* MODAL: SUBMIT INTERVIEW FEEDBACK */}
       {showFeedbackModal && selectedApp && (
-        <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[55] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 animate-in zoom-in-95">
             <h3 className="text-base font-bold font-heading text-brand-pitch">Submit Interview Feedback</h3>
             <p className="text-xs text-gray-500 mt-1">Candidate: <strong>{selectedApp.fullName}</strong></p>
@@ -2826,7 +2826,7 @@ function HRDashboardContent() {
 
       {/* MODAL: FINAL RECRUITMENT DECISION */}
       {showDecisionModal && selectedApp && (
-        <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[55] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 animate-in zoom-in-95">
             <h3 className="text-base font-bold font-heading text-brand-pitch">Record Final Recruitment Decision</h3>
             <p className="text-xs text-gray-500 mt-1">Candidate: <strong>{selectedApp.fullName}</strong></p>
