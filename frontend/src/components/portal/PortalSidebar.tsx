@@ -10,6 +10,7 @@ import { getDesignationDisplayName } from "@/lib/authorization";
 import { usePortalUI } from "@/components/portal/PortalUI";
 import {
   LayoutDashboard,
+  HardDrive,
   Building2,
   CheckSquare,
   Users,
@@ -87,6 +88,7 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
         { label: "Media Requests", href: "/portal/media?tab=handoffs", icon: Clapperboard },
         { label: "Confidential Grading", href: "/portal/super-admin?tab=assessments", icon: Award, confidential: true },
         { label: "System Audit Logs", href: "/portal/super-admin?tab=audit", icon: ScrollText },
+        { label: "Google Drive", href: "/portal/super-admin?tab=integrations", icon: HardDrive },
         { label: "Public Website", href: "/", icon: ExternalLink, isExternal: true },
       ];
     }

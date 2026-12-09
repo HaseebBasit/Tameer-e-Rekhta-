@@ -39,6 +39,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { usePortalUI, SectionHeader, SidePanel, StatusPill, EmptyState, readApi } from "@/components/portal/PortalUI";
 import { fetchWithAuth as apiFetch } from "@/lib/api";
+import { GoogleDriveConnection } from "@/components/portal/GoogleDriveConnection";
 
 interface OverviewStats {
   totalMembers: number;
@@ -2110,6 +2111,13 @@ function SuperAdminDashboardContent() {
       )}
 
       {/* TAB CONTENT 6: AUDIT LOGS */}
+      {activeTab === "integrations" && (
+        <div className="space-y-6">
+          <SectionHeader title="Google Drive" description="Connect the Google Drive that stores Media Bank uploads and website Gallery pictures." />
+          <GoogleDriveConnection />
+        </div>
+      )}
+
       {activeTab === "audit" && (
         <div>
         <SectionHeader title="System Audit Logs" description="The latest 100 administrative, sign-in and task events." />
