@@ -92,6 +92,10 @@ interface MediaAsset {
   title: string;
   description?: string;
   caption?: string;
+  altText?: string;
+  galleryCategory?: "food" | "orphanage" | "events" | "others";
+  department?: string;
+  sharedWithDepartments?: string[];
   fileType: "image" | "video" | "document" | "audio";
   originalName?: string;
   mimeType?: string;
@@ -100,6 +104,9 @@ interface MediaAsset {
   url: string;
   thumbnailUrl?: string;
   tags?: string[];
+  visibility?: "internal" | "public" | "restricted";
+  approvalStatus?: "pending" | "approved" | "rejected";
+  publishedToWebsite?: boolean;
   publicationStatus: "draft" | "pending_review" | "approved" | "published" | "archived";
   uploadedByName?: string;
   publishedByName?: string;
@@ -154,8 +161,26 @@ function MediaDashboardContent() {
   // Asset Deletion State
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
 
-  // Asset Preview Modal
+  // Asset Preview Modal & Phase 10Q Sharing / Website Publish State
   const [previewAsset, setPreviewAsset] = useState<MediaAsset | null>(null);
+  const [shareableDepartments, setShareableDepartments] = useState<{ id: string | null; name: string; code: string }[]>([]);
+  const [shareTargetDept, setShareTargetDept] = useState("");
+  const [sharingBusy, setSharingBusy] = useState(false);
+  const [publishingBusy, setPublishingBusy] = useState(false);
+  const [websiteCategory, setWebsiteCategory] = useState<"food" | "orphanage" | "events" | "others">("others");
+  const [websiteAltText, setWebsiteAltText] = useState("");
+
+  useEffect(() => {
+    if (previewAsset) {
+      setWebsiteCategory(
+        previewAsset.galleryCategory && ["food", "orphanage", "events", "others"].includes(previewAsset.galleryCategory)
+          ? previewAsset.galleryCategory
+          : "others"
+      );
+      setWebsiteAltText(previewAsset.altText || previewAsset.title || "");
+      setShareTargetDept("");
+    }
+  }, [previewAsset]);
 
   // Task Creation Modal
   const [showCreateTaskModal, setShowCreateTaskModal] = useState(false);
@@ -196,44 +221,63 @@ function MediaDashboardContent() {
     (Array.isArray(user?.memberships) && user.memberships.some((m) => m.department === "Media"));
   const isAuthorized = isSuperAdmin || isMediaLead || isMediaMember;
   const isHeadPublisher = canPublishMediaGallery(user) || isSuperAdmin;
+  const canViewSharedMediaBank = Boolean(user && user.role !== "developer");
 
-  // 1. Fetch Department Data
+  // Default non-Media department recipients straight to the Media Bank gallery tab
+  useEffect(() => {
+    if (user && !isAuthorized && activeTab !== "gallery") {
+      setActiveTab("gallery");
+    }
+  }, [user, isAuthorized, activeTab]);
+
+  // 1. Fetch Department Data & Scoped Media Bank
   const fetchMediaData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
 
-      // Fetch overview, members, tasks from department endpoint
-      const deptRes = await fetchWithAuth("/department/Media/overview", {
-        headers: { "X-Department-Context": "Media" },
-      });
+      if (isAuthorized) {
+        // Fetch overview, members, tasks from department endpoint
+        const deptRes = await fetchWithAuth("/department/Media/overview", {
+          headers: { "X-Department-Context": "Media" },
+        });
 
-      if (deptRes.ok) {
-        const dData = await deptRes.json();
-        if (dData.success) {
-          setMetrics(dData.metrics);
-          setMembers(dData.members || []);
-          setTasks(dData.tasks || []);
+        if (deptRes.ok) {
+          const dData = await deptRes.json();
+          if (dData.success) {
+            setMetrics(dData.metrics);
+            setMembers(dData.members || []);
+            setTasks(dData.tasks || []);
+          }
+        } else if (deptRes.status === 403) {
+          setError("Access Restricted: You are only authorized to view your own assigned department workspace.");
         }
-      } else if (deptRes.status === 403) {
-        setError("Access Restricted: You are only authorized to view your own assigned department workspace.");
+
+        // Fetch leaves
+        const leavesRes = await fetchWithAuth("/hr/leaves/department");
+        if (leavesRes.ok) {
+          const lData = await leavesRes.json();
+          if (lData.success && Array.isArray(lData.leaves)) {
+            setDeptLeaves(lData.leaves);
+          }
+        }
       }
 
-      // Fetch media assets from media bank endpoint
-      const mediaRes = await fetchWithAuth("/media");
+      // Fetch department-scoped media assets + shareable departments
+      const [mediaRes, deptsRes] = await Promise.all([
+        fetchWithAuth("/media"),
+        fetchWithAuth("/media/departments"),
+      ]);
       if (mediaRes.ok) {
         const mData = await mediaRes.json();
         if (mData.success && Array.isArray(mData.media)) {
           setGalleryAssets(mData.media);
         }
       }
-
-      // Fetch leaves
-      const leavesRes = await fetchWithAuth("/hr/leaves/department");
-      if (leavesRes.ok) {
-        const lData = await leavesRes.json();
-        if (lData.success && Array.isArray(lData.leaves)) {
-          setDeptLeaves(lData.leaves);
+      if (deptsRes.ok) {
+        const deptData = await deptsRes.json();
+        if (deptData.success && Array.isArray(deptData.departments)) {
+          setShareableDepartments(deptData.departments);
         }
       }
     } catch {
@@ -241,13 +285,13 @@ function MediaDashboardContent() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAuthorized]);
 
   useEffect(() => {
-    if (isAuthorized) {
+    if (canViewSharedMediaBank) {
       fetchMediaData();
     }
-  }, [fetchMediaData, isAuthorized]);
+  }, [fetchMediaData, canViewSharedMediaBank]);
 
   // Handle Create Task
   const handleCreateTask = async (e: React.FormEvent) => {
@@ -601,23 +645,30 @@ function MediaDashboardContent() {
     }
   };
 
-  // Handle Safe Deletion of Media Asset
-  const handleDeleteAsset = async (asset: MediaAsset) => {
+  // Handle Safe Deletion or Archive of Media Asset
+  const handleDeleteAsset = async (asset: MediaAsset, permanent = true) => {
     const id = asset._id || asset.id;
     if (!id) return;
 
-    if (!window.confirm(`Are you sure you want to permanently delete '${asset.title}'? This will remove the file from Google Drive and delete its database record.`)) {
+    const confirmText = permanent
+      ? `Are you sure you want to permanently delete '${asset.title}'? This will remove the file from Google Drive and delete its database record.`
+      : `Archive '${asset.title}'? This will remove it from active views and the public website Gallery.`;
+    if (!window.confirm(confirmText)) {
       return;
     }
 
     try {
       setDeletingAssetId(id);
-      const res = await fetchWithAuth(`/media/${id}?permanent=true`, {
+      const res = await fetchWithAuth(`/media/${id}${permanent ? "?permanent=true" : ""}`, {
         method: "DELETE",
       });
 
       if (res.ok) {
-        setActionSuccess(`Media asset '${asset.title}' was safely deleted from storage and database.`);
+        setActionSuccess(
+          permanent
+            ? `Media asset '${asset.title}' was safely deleted from storage and database.`
+            : `Media asset '${asset.title}' was archived and removed from public display.`
+        );
         setPreviewAsset(null);
         await fetchMediaData();
       } else {
@@ -628,6 +679,90 @@ function MediaDashboardContent() {
       setError("Network error while deleting media asset.");
     } finally {
       setDeletingAssetId(null);
+    }
+  };
+
+  // Handle Department Share / Revoke
+  const handleShareChange = async (asset: MediaAsset, department: string, action: "share" | "revoke") => {
+    const id = asset._id || asset.id;
+    if (!id || !department) return;
+    try {
+      setSharingBusy(true);
+      setError(null);
+      const res = await fetchWithAuth(`/media/${id}/share`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ department, action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.media) {
+        setPreviewAsset(data.media);
+        setActionSuccess(data.message || `Updated department sharing for '${asset.title}'.`);
+        if (action === "share") setShareTargetDept("");
+        await fetchMediaData();
+      } else {
+        setError(data?.error || "Failed to update department access.");
+      }
+    } catch {
+      setError("Network error while updating department sharing.");
+    } finally {
+      setSharingBusy(false);
+    }
+  };
+
+  // Handle Public Website Gallery Publication Toggle
+  const handleWebsitePublish = async (asset: MediaAsset, publish: boolean) => {
+    const id = asset._id || asset.id;
+    if (!id) return;
+    try {
+      setPublishingBusy(true);
+      setError(null);
+      const res = await fetchWithAuth(`/media/${id}/website-publish`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          publish,
+          category: websiteCategory,
+          altText: websiteAltText.trim() || asset.title,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.media) {
+        setPreviewAsset(data.media);
+        setActionSuccess(data.message || "Website gallery status updated.");
+        await fetchMediaData();
+      } else {
+        setError(data?.error || "Failed to update public website Gallery status.");
+      }
+    } catch {
+      setError("Network error while updating public website Gallery.");
+    } finally {
+      setPublishingBusy(false);
+    }
+  };
+
+  // Handle Internal Portal Publish / Unpublish
+  const handleInternalPublishToggle = async (asset: MediaAsset, publish: boolean) => {
+    const id = asset._id || asset.id;
+    if (!id) return;
+    try {
+      setPublishingBusy(true);
+      setError(null);
+      const res = await fetchWithAuth(`/media/${id}/${publish ? "publish" : "unpublish"}`, {
+        method: "PATCH",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.media) {
+        setPreviewAsset(data.media);
+        setActionSuccess(data.message || "Asset publication status updated.");
+        await fetchMediaData();
+      } else {
+        setError(data?.error || "Failed to update internal publication status.");
+      }
+    } catch {
+      setError("Network error while updating internal publication status.");
+    } finally {
+      setPublishingBusy(false);
     }
   };
 
@@ -717,8 +852,8 @@ function MediaDashboardContent() {
     });
   }, [galleryAssets, filterType, searchQuery]);
 
-  // If unauthorized
-  if (!isAuthorized && !loading) {
+  // If unauthorized for Media Bank entirely (e.g., unauthenticated or developer console-only)
+  if (!canViewSharedMediaBank && !loading) {
     return (
       <div className="max-w-4xl mx-auto py-12 px-4 text-center">
         <div className="bg-rose-50 border border-rose-200 p-8 rounded-2xl shadow-sm inline-block max-w-lg">
@@ -742,7 +877,7 @@ function MediaDashboardContent() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Brand Header */}
-      <div className="bg-gradient-to-r from-[#17243A] via-[#1E2E48] to-[#17243A] text-white p-6 sm:p-8 rounded-2xl shadow-md border border-[#233550] relative overflow-hidden">
+      <div className="portal-hero text-white p-6 sm:p-8 rounded-2xl relative overflow-hidden">
         <div className="absolute right-4 top-4 opacity-10 pointer-events-none select-none font-urdu text-8xl text-[#D7A84B]">
           میڈیا
         </div>
@@ -792,13 +927,15 @@ function MediaDashboardContent() {
               </button>
             )}
 
-            <button
-              onClick={() => setShowUploadModal(true)}
-              className="px-4 py-2 bg-[#D7A84B] hover:bg-[#C2953E] text-[#17243A] text-xs font-bold rounded-xl shadow-md transition flex items-center gap-1.5"
-            >
-              <Upload className="w-4 h-4" />
-              Upload Asset
-            </button>
+            {isAuthorized && (
+              <button
+                onClick={() => setShowUploadModal(true)}
+                className="px-4 py-2 bg-[#D7A84B] hover:bg-[#C2953E] text-[#17243A] text-xs font-bold rounded-xl shadow-md transition flex items-center gap-1.5"
+              >
+                <Upload className="w-4 h-4" />
+                Upload Asset
+              </button>
+            )}
           </div>
         </div>
 
@@ -846,13 +983,17 @@ function MediaDashboardContent() {
       <div className="border-b border-gray-200 overflow-x-auto scrollbar-none">
         <nav className="flex space-x-2 sm:space-x-4 min-w-max pb-1">
           {[
-            { id: "overview", label: "Media Overview", icon: Layers, count: metrics?.totalTasks },
-            { id: "gallery", label: "Media Bank / Assets", icon: ImageIcon, count: galleryAssets.length },
-            { id: "tasks", label: "Creative Tasks", icon: CheckSquare, count: metrics?.activeTasks },
-            { id: "submissions", label: "Review Deliverables", icon: ClipboardList, count: metrics?.awaitingReview },
-            { id: "members", label: "Media Team Roster", icon: Users, count: members.length || 5 },
-            { id: "leaves", label: "Department Leaves", icon: Calendar, count: deptLeaves.length },
-            { id: "assessment", label: "Blind Assessment", icon: Award, confidential: true },
+            ...(isAuthorized ? [{ id: "overview", label: "Media Overview", icon: Layers, count: metrics?.totalTasks }] : []),
+            { id: "gallery", label: isAuthorized ? "Media Bank / Assets" : "Shared Media Bank", icon: ImageIcon, count: galleryAssets.length },
+            ...(isAuthorized
+              ? [
+                  { id: "tasks", label: "Creative Tasks", icon: CheckSquare, count: metrics?.activeTasks },
+                  { id: "submissions", label: "Review Deliverables", icon: ClipboardList, count: metrics?.awaitingReview },
+                  { id: "members", label: "Media Team Roster", icon: Users, count: members.length || 5 },
+                  { id: "leaves", label: "Department Leaves", icon: Calendar, count: deptLeaves.length },
+                  { id: "assessment", label: "Blind Assessment", icon: Award, confidential: true },
+                ]
+              : []),
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -1062,12 +1203,14 @@ function MediaDashboardContent() {
                 />
               </div>
 
-              <button
-                onClick={() => setShowUploadModal(true)}
-                className="px-3.5 py-1.5 bg-[#800F35] hover:bg-[#680C2B] text-white text-xs font-semibold rounded-xl shadow-xs transition flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Upload className="w-3.5 h-3.5" /> Upload +
-              </button>
+              {isAuthorized && (
+                <button
+                  onClick={() => setShowUploadModal(true)}
+                  className="px-3.5 py-1.5 bg-[#800F35] hover:bg-[#680C2B] text-white text-xs font-semibold rounded-xl shadow-xs transition flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Upload className="w-3.5 h-3.5" /> Upload +
+                </button>
+              )}
             </div>
           </div>
 
@@ -1116,6 +1259,11 @@ function MediaDashboardContent() {
                     )}
 
                     <div className="absolute top-2 right-2 flex items-center gap-1">
+                      {asset.publishedToWebsite && (
+                        <span className="text-3xs font-extrabold uppercase px-2 py-0.5 rounded-full shadow-xs bg-sky-600 text-white">
+                          Website Live
+                        </span>
+                      )}
                       <span
                         className={`text-3xs font-extrabold uppercase px-2 py-0.5 rounded-full shadow-xs ${
                           asset.publicationStatus === "published"
@@ -1134,6 +1282,16 @@ function MediaDashboardContent() {
                       {asset.caption && (
                         <p className="text-2xs text-gray-500 line-clamp-1 mt-0.5">{asset.caption}</p>
                       )}
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        <span className="text-3xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
+                          {asset.department || "Media"}
+                        </span>
+                        {Array.isArray(asset.sharedWithDepartments) && asset.sharedWithDepartments.length > 0 && (
+                          <span className="text-3xs px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-semibold">
+                            Shared: {asset.sharedWithDepartments.length}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="mt-3 pt-2 border-t border-gray-100 flex items-center justify-between text-2xs text-gray-400">
@@ -1867,7 +2025,114 @@ function MediaDashboardContent() {
               </p>
             )}
 
-            <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-2xs text-gray-500">
+            {/* Department Sharing & Website Publication Controls */}
+            <div className="mt-4 pt-3 border-t border-gray-100 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-3xs">
+                    Owner: {previewAsset.department || "Media"}
+                  </span>
+                  {Array.isArray(previewAsset.sharedWithDepartments) &&
+                    previewAsset.sharedWithDepartments.map((dept) => (
+                      <span
+                        key={dept}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold text-3xs border border-indigo-200"
+                      >
+                        Shared: {dept}
+                        {isAuthorized && (
+                          <button
+                            type="button"
+                            disabled={sharingBusy}
+                            onClick={() => handleShareChange(previewAsset, dept, "revoke")}
+                            className="hover:text-red-600 font-bold ml-0.5"
+                            title={`Revoke access for ${dept}`}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                </div>
+
+                {isAuthorized && (
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={shareTargetDept}
+                      onChange={(e) => setShareTargetDept(e.target.value)}
+                      disabled={sharingBusy}
+                      className="px-2.5 py-1 text-2xs rounded-lg border border-gray-200 bg-white focus:outline-none focus:ring-1 focus:ring-[#800F35]"
+                    >
+                      <option value="">Share with department...</option>
+                      {shareableDepartments
+                        .filter(
+                          (d) =>
+                            d.name.toLowerCase() !== (previewAsset.department || "Media").toLowerCase() &&
+                            !(previewAsset.sharedWithDepartments || []).some(
+                              (s) => s.toLowerCase() === d.name.toLowerCase()
+                            )
+                        )
+                        .map((d) => (
+                          <option key={d.name} value={d.name}>
+                            {d.name} ({d.code})
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!shareTargetDept || sharingBusy}
+                      onClick={() => handleShareChange(previewAsset, shareTargetDept, "share")}
+                      className="px-2.5 py-1 bg-[#17243A] hover:bg-[#243656] text-white text-2xs font-semibold rounded-lg disabled:opacity-40 transition"
+                    >
+                      {sharingBusy ? "..." : "Share"}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {isHeadPublisher && previewAsset.fileType === "image" && (
+                <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 flex-1">
+                    <select
+                      value={websiteCategory}
+                      onChange={(e) => setWebsiteCategory(e.target.value as any)}
+                      disabled={publishingBusy}
+                      className="px-2 py-1 text-2xs rounded-lg border border-emerald-200 bg-white"
+                    >
+                      <option value="events">Events</option>
+                      <option value="food">Food Drives</option>
+                      <option value="orphanage">Orphanage Visits</option>
+                      <option value="others">Others</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={websiteAltText}
+                      onChange={(e) => setWebsiteAltText(e.target.value)}
+                      disabled={publishingBusy}
+                      placeholder="Image alt text for public gallery"
+                      className="flex-1 min-w-[160px] px-2.5 py-1 text-2xs rounded-lg border border-emerald-200 bg-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={publishingBusy}
+                    onClick={() => handleWebsitePublish(previewAsset, !previewAsset.publishedToWebsite)}
+                    className={`px-3 py-1.5 text-2xs font-bold rounded-lg transition whitespace-nowrap disabled:opacity-50 ${
+                      previewAsset.publishedToWebsite
+                        ? "bg-amber-600 hover:bg-amber-700 text-white"
+                        : "bg-emerald-700 hover:bg-emerald-800 text-white"
+                    }`}
+                  >
+                    {publishingBusy
+                      ? "Updating..."
+                      : previewAsset.publishedToWebsite
+                      ? "Remove from Public Gallery"
+                      : "Publish to Public Gallery"}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-2xs text-gray-500">
               <div className="flex items-center gap-2">
                 <span
                   className={`px-2 py-0.5 rounded-full font-bold uppercase text-3xs ${
@@ -1878,6 +2143,11 @@ function MediaDashboardContent() {
                 >
                   {previewAsset.publicationStatus}
                 </span>
+                {previewAsset.publishedToWebsite && (
+                  <span className="px-2 py-0.5 rounded-full font-bold uppercase text-3xs bg-sky-100 text-sky-700">
+                    Website Live
+                  </span>
+                )}
                 {previewAsset.tags && previewAsset.tags.length > 0 && (
                   <span className="text-gray-400 truncate max-w-xs">
                     Tags: {previewAsset.tags.join(", ")}
@@ -1885,16 +2155,36 @@ function MediaDashboardContent() {
                 )}
               </div>
 
-              <div className="flex items-center gap-2">
-                {(isMediaLead || isSuperAdmin) && (
-                  <button
-                    onClick={() => handleDeleteAsset(previewAsset)}
-                    disabled={deletingAssetId === (previewAsset._id || previewAsset.id)}
-                    className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 font-semibold rounded-lg flex items-center gap-1 transition disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    {deletingAssetId === (previewAsset._id || previewAsset.id) ? "Deleting..." : "Delete"}
-                  </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {isHeadPublisher && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={publishingBusy}
+                      onClick={() =>
+                        handleInternalPublishToggle(previewAsset, previewAsset.publicationStatus !== "published")
+                      }
+                      className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg transition disabled:opacity-50"
+                    >
+                      {previewAsset.publicationStatus === "published" ? "Unpublish" : "Approve Internal"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingAssetId === (previewAsset._id || previewAsset.id)}
+                      onClick={() => handleDeleteAsset(previewAsset, false)}
+                      className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 font-semibold rounded-lg transition disabled:opacity-50"
+                    >
+                      Archive
+                    </button>
+                    <button
+                      onClick={() => handleDeleteAsset(previewAsset, true)}
+                      disabled={deletingAssetId === (previewAsset._id || previewAsset.id)}
+                      className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 font-semibold rounded-lg flex items-center gap-1 transition disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      {deletingAssetId === (previewAsset._id || previewAsset.id) ? "Deleting..." : "Delete"}
+                    </button>
+                  </>
                 )}
 
                 <a

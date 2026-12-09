@@ -1,11 +1,41 @@
 export interface GalleryItem {
   id: string;
   title: string;
+  description?: string;
+  altText?: string;
   category: "food" | "orphanage" | "events" | "others";
   categoryLabel: string;
   image: string;
   date: string;
   location: string;
+  isDynamic?: boolean;
+}
+
+export async function fetchDynamicGalleryItems(): Promise<GalleryItem[]> {
+  try {
+    const res = await fetch("/api/gallery", { cache: "no-store" });
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!data?.success || !Array.isArray(data.items)) return [];
+    return data.items
+      .filter((item: any) => item && item.id && item.image)
+      .map((item: any) => ({
+        id: String(item.id),
+        title: String(item.title || "Community Highlight"),
+        description: item.description ? String(item.description) : undefined,
+        altText: item.altText ? String(item.altText) : String(item.title || "Gallery photo"),
+        category: ["food", "orphanage", "events", "others"].includes(item.category)
+          ? item.category
+          : "others",
+        categoryLabel: String(item.categoryLabel || "Others"),
+        image: String(item.image),
+        date: String(item.date || "Recent"),
+        location: String(item.location || "Ta'meer-e-Rekhta"),
+        isDynamic: true,
+      }));
+  } catch {
+    return [];
+  }
 }
 
 export const galleryCategories = [

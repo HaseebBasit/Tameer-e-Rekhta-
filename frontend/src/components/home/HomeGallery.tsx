@@ -1,14 +1,31 @@
-import React from "react";
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Images, MapPin } from "lucide-react";
 import { Container } from "@/components/ui/Container";
 import { SectionHeading } from "@/components/ui/SectionHeading";
-import { galleryItems } from "@/data/gallery";
+import { galleryItems, GalleryItem, fetchDynamicGalleryItems } from "@/data/gallery";
 
 export const HomeGallery: React.FC = () => {
-  // Show 6 authentic showcase photos
-  const showcasePhotos = galleryItems.slice(0, 6);
+  const [dynamicItems, setDynamicItems] = useState<GalleryItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchDynamicGalleryItems().then((items) => {
+      if (active) setDynamicItems(items);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const totalCount = dynamicItems.length + galleryItems.length;
+  const showcasePhotos = useMemo(
+    () => [...dynamicItems, ...galleryItems].slice(0, 6),
+    [dynamicItems]
+  );
 
   return (
     <section className="py-12 sm:py-20 bg-white border-b border-gray-100">
@@ -17,7 +34,7 @@ export const HomeGallery: React.FC = () => {
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-brand-forest text-xs font-semibold mb-3">
               <Images className="w-3.5 h-3.5" />
-              <span>Real Field Moments & Photos</span>
+              <span>Real Field Moments &amp; Photos</span>
             </div>
             <SectionHeading
               title="Photo Highlights From Our Drives"
@@ -31,7 +48,7 @@ export const HomeGallery: React.FC = () => {
             href="/gallery"
             className="inline-flex items-center gap-2 text-sm font-bold text-brand-forest hover:text-brand-emerald transition-colors shrink-0 group self-start md:self-end"
           >
-            <span>Explore Full Gallery ({galleryItems.length}+ Photos)</span>
+            <span>Explore Full Gallery ({totalCount}+ Photos)</span>
             <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
           </Link>
         </div>
@@ -46,10 +63,11 @@ export const HomeGallery: React.FC = () => {
             >
               <Image
                 src={item.image}
-                alt={item.title}
+                alt={item.altText || item.title}
                 fill
                 sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                 className="object-cover transition-transform duration-500 group-hover:scale-105"
+                unoptimized={item.image.startsWith("/api/")}
               />
 
               {/* Gradient & details */}
@@ -74,7 +92,7 @@ export const HomeGallery: React.FC = () => {
             href="/gallery"
             className="inline-flex items-center gap-2 text-sm font-bold text-brand-forest hover:text-brand-emerald"
           >
-            <span>View All {galleryItems.length} Photos in Gallery</span>
+            <span>View All {totalCount} Photos in Gallery</span>
             <ArrowRight className="w-4 h-4" />
           </Link>
         </div>

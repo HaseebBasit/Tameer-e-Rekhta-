@@ -93,10 +93,11 @@ export const Lightbox: React.FC<LightboxProps> = ({
         <div className="relative w-full h-[45vh] sm:h-auto aspect-16/10 sm:aspect-16/9 max-h-[72vh] rounded-2xl overflow-hidden shadow-2xl bg-black/40 border border-white/10">
           <Image
             src={item.image}
-            alt={item.title}
+            alt={item.altText || item.title}
             fill
             sizes="(max-width: 1024px) 95vw, 1000px"
             className="object-contain"
+            unoptimized={item.image.startsWith("/api/")}
             priority
           />
         </div>

@@ -139,6 +139,10 @@ const nextConfig = {
         destination: `${backendUrl}/api/media/:path*`,
       },
       {
+        source: '/api/gallery',
+        destination: `${backendUrl}/api/gallery`,
+      },
+      {
         source: '/api/gallery/:path*',
         destination: `${backendUrl}/api/gallery/:path*`,
       },

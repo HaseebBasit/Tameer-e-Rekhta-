@@ -1,19 +1,32 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Image from "next/image";
 import { ZoomIn, MapPin } from "lucide-react";
-import { galleryItems, galleryCategories, GalleryItem } from "@/data/gallery";
+import { galleryItems, galleryCategories, GalleryItem, fetchDynamicGalleryItems } from "@/data/gallery";
 import { Lightbox } from "./Lightbox";
 
 export const GalleryGrid: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
+  const [dynamicItems, setDynamicItems] = useState<GalleryItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchDynamicGalleryItems().then((items) => {
+      if (active) setDynamicItems(items);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const allItems = useMemo(() => [...dynamicItems, ...galleryItems], [dynamicItems]);
 
   const filteredItems =
     selectedCategory === "all"
-      ? galleryItems
-      : galleryItems.filter((item) => item.category === selectedCategory);
+      ? allItems
+      : allItems.filter((item) => item.category === selectedCategory);
 
   const currentItem =
     activePhotoIndex !== null ? filteredItems[activePhotoIndex] : null;
@@ -65,10 +78,11 @@ export const GalleryGrid: React.FC = () => {
           >
             <Image
               src={item.image}
-              alt={item.title}
+              alt={item.altText || item.title}
               fill
               sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
               className="object-cover transition-transform duration-500 group-hover:scale-105"
+              unoptimized={item.image.startsWith("/api/")}
             />
 
             {/* Overlay with zoom icon and title (accessible on mobile & hover on desktop) */}
