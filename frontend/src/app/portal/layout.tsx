@@ -40,8 +40,8 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     return (
       <div className="min-h-screen portal-shell flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 border-4 border-[#800F35] border-t-transparent rounded-full animate-spin"></div>
-          <p className="text-sm font-semibold text-[#17243A]">Loading Tameer-e-Rekhta Portal...</p>
+          <div className="w-8 h-8 border-2 border-zinc-200 border-t-zinc-900 rounded-full animate-spin"></div>
+          <p className="text-sm text-zinc-500">Loading portal…</p>
         </div>
       </div>
     );

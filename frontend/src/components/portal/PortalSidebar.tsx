@@ -29,6 +29,7 @@ import {
   CreditCard,
   PiggyBank,
   Image as ImageIcon,
+  Lock,
 } from "lucide-react";
 
 interface NavItem {
@@ -174,143 +175,114 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
     }
   };
 
-  const sidebarContent = (
-    <div className="relative flex flex-col h-full bg-gradient-to-b from-[#141B2D] via-[#151C2F] to-[#10162A] text-white border-r border-white/5 select-none overflow-hidden">
-      {/* Soft burgundy glow + gold hairline */}
-      <div className="pointer-events-none absolute -top-24 -left-20 w-72 h-72 rounded-full bg-[#800F35]/25 blur-3xl" />
-      <div className="pointer-events-none absolute top-0 right-0 h-full w-px bg-gradient-to-b from-[#D7A84B]/40 via-transparent to-transparent" />
+  const primaryItems = navItems.filter((i) => !i.isExternal);
+  const externalItems = navItems.filter((i) => i.isExternal);
 
-      {/* Brand & Calligraphy Logo Header */}
-      <div className="relative px-5 pt-6 pb-5 flex flex-col items-center text-center shrink-0">
+  const sidebarContent = (
+    <div className="flex flex-col h-full bg-white border-r border-zinc-200/80 select-none">
+      {/* Brand */}
+      <div className="h-16 px-4 flex items-center gap-3 shrink-0 border-b border-zinc-100">
+        <div className="w-9 h-9 rounded-xl bg-zinc-950 flex items-center justify-center shrink-0">
+          <Image
+            src="/images/logo-mark.png"
+            alt="Ta'meer-e-Rekhta Logo"
+            width={22}
+            height={22}
+            className="object-contain brightness-0 invert"
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[14px] font-semibold text-zinc-900 leading-tight truncate">Tameer-e-Rekhta</p>
+          <p className="text-[11px] text-zinc-500 leading-tight truncate">{roleDisplayName}</p>
+        </div>
         {onCloseMobile && (
           <button
             onClick={onCloseMobile}
-            className="md:hidden absolute top-3 right-3 p-2 text-slate-400 hover:text-white rounded-full hover:bg-white/10 transition active:scale-95"
+            className="md:hidden p-1.5 text-zinc-500 hover:text-zinc-900 rounded-lg hover:bg-zinc-100 transition"
             aria-label="Close Sidebar"
           >
             <X className="w-5 h-5" />
           </button>
         )}
-
-        <div className="flex items-center gap-2">
-          <div className="w-10 h-10 rounded-full bg-white/10 p-1 ring-1 ring-[#D7A84B]/50 shadow-lg shadow-black/30 flex items-center justify-center">
-            <Image
-              src="/images/logo-mark.png"
-              alt="Ta'meer-e-Rekhta Logo"
-              width={32}
-              height={32}
-              className="object-contain"
-            />
-          </div>
-          <div className="font-urdu text-[26px] font-bold text-white leading-[1.9] drop-shadow-[0_2px_8px_rgba(215,168,75,0.25)]">
-            تعمیرِ ریختہ
-          </div>
-        </div>
-        <div className="font-serif text-[15px] tracking-wide text-[#E9D3A1] -mt-1">
-          Tameer-e-Rekhta
-        </div>
-        <div className="mt-1 text-[9.5px] text-slate-400 uppercase tracking-[0.22em] font-medium">
-          Literature • Culture • Community
-        </div>
-
-        {/* Role Pill */}
-        <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-[#800F35]/90 text-white ring-1 ring-[#D7A84B]/40 shadow-md shadow-[#800F35]/30">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#D7A84B]"></span>
-          <span>{roleDisplayName}</span>
-        </div>
       </div>
 
-      <div className="relative mx-5 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent shrink-0" />
-
-      {/* Navigation Links */}
-      <nav className="portal-sidebar-scroll relative flex-1 overflow-y-auto px-3 py-4 space-y-1">
-        <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-          Navigation
-        </p>
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = isItemActive(item.href);
-
-          if (item.isExternal) {
+      {/* Navigation */}
+      <nav className="portal-sidebar-scroll flex-1 overflow-y-auto px-3 py-4">
+        <p className="px-2.5 pb-2 text-[11px] font-medium text-zinc-400">Workspace</p>
+        <div className="space-y-0.5">
+          {primaryItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = isItemActive(item.href);
             return (
               <Link
                 key={item.label}
                 href={item.href}
-                target="_blank"
+                scroll={false}
                 onClick={onCloseMobile}
-                className="group flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:bg-white/[0.06] hover:text-white transition-all duration-150"
-              >
-                <span className="w-8 h-8 rounded-lg flex items-center justify-center bg-white/[0.04] group-hover:bg-white/10 transition">
-                  <Icon className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-[#D7A84B]" />
-                </span>
-                <span className="flex-1 truncate">{item.label}</span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-50" />
-              </Link>
-            );
-          }
-
-          return (
-            <Link
-              key={item.label}
-              href={item.href}
-              scroll={false}
-              onClick={onCloseMobile}
-              className={cn(
-                "group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-150",
-                isActive
-                  ? "bg-gradient-to-r from-[#8E1240] to-[#6A0C2C] text-white shadow-lg shadow-[#800F35]/35 font-semibold"
-                  : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
-              )}
-            >
-              {isActive && (
-                <span className="absolute left-0 top-1/2 -translate-y-1/2 -ml-3 h-6 w-1 rounded-r-full bg-[#D7A84B]" />
-              )}
-              <span
                 className={cn(
-                  "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition",
-                  isActive ? "bg-white/15" : "bg-white/[0.04] group-hover:bg-white/10"
+                  "group relative flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-colors duration-150",
+                  isActive
+                    ? "bg-zinc-100 text-zinc-950 font-medium"
+                    : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
                 )}
               >
+                {isActive && (
+                  <span className="absolute -left-3 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-r-full bg-[#800F35]" />
+                )}
                 <Icon
                   className={cn(
-                    "w-4 h-4 transition-transform duration-150 group-hover:scale-110",
-                    isActive ? "text-[#F3D48E]" : "text-slate-400 group-hover:text-[#D7A84B]"
+                    "w-[18px] h-[18px] shrink-0",
+                    isActive ? "text-[#800F35]" : "text-zinc-400 group-hover:text-zinc-600"
                   )}
                 />
-              </span>
-              <span className="flex-1 truncate">{item.label}</span>
-              {item.confidential && (
-                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-[#D7A84B]/15 text-[#E9C77E] ring-1 ring-[#D7A84B]/30">
-                  LOCKED
-                </span>
-              )}
-            </Link>
-          );
-        })}
+                <span className="flex-1 truncate">{item.label}</span>
+                {item.confidential && (
+                  <Lock className="w-3.5 h-3.5 text-zinc-400" aria-label="Confidential" />
+                )}
+              </Link>
+            );
+          })}
+        </div>
+
+        {externalItems.length > 0 && (
+          <>
+            <p className="px-2.5 pt-6 pb-2 text-[11px] font-medium text-zinc-400">Links</p>
+            <div className="space-y-0.5">
+              {externalItems.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.label}
+                    href={item.href}
+                    target="_blank"
+                    onClick={onCloseMobile}
+                    className="group flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 transition-colors"
+                  >
+                    <Icon className="w-[18px] h-[18px] shrink-0 text-zinc-400 group-hover:text-zinc-600" />
+                    <span className="flex-1 truncate">{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </>
+        )}
       </nav>
 
-      {/* User Profile Card at bottom */}
-      <div className="relative p-3 shrink-0">
-        <div className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-white/[0.05] ring-1 ring-white/10 backdrop-blur">
-          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#A3164A] to-[#600B27] text-white ring-2 ring-[#D7A84B]/70 flex items-center justify-center font-bold text-sm uppercase shadow-md shrink-0">
+      {/* User */}
+      <div className="p-3 shrink-0 border-t border-zinc-100">
+        <div className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-zinc-50 transition-colors">
+          <div className="w-9 h-9 rounded-full bg-[#800F35] text-white flex items-center justify-center font-semibold text-sm uppercase shrink-0">
             {user.name.charAt(0)}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-[13px] font-semibold text-white truncate">{user.name}</p>
-            <p className="text-[10.5px] text-slate-400 truncate">{designationDisplay}</p>
+            <p className="text-[13px] font-medium text-zinc-900 truncate">{user.name}</p>
+            <p className="text-[11px] text-zinc-500 truncate">{designationDisplay}</p>
           </div>
-          <Link
-            href="/"
-            target="_blank"
-            title="Public Website"
-            className="p-1.5 text-slate-400 hover:text-[#D7A84B] hover:bg-white/10 rounded-lg transition"
-          >
-            <ExternalLink className="w-4 h-4" />
-          </Link>
           <button
             onClick={handleLogout}
-            title="Sign Out Session"
-            className="p-1.5 text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 rounded-lg transition"
+            title="Sign out"
+            aria-label="Sign out"
+            className="p-2 text-zinc-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition"
           >
             <LogOut className="w-4 h-4" />
           </button>
@@ -329,12 +301,10 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
       {/* Mobile Slide-in Drawer with Backdrop */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
-          {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm transition-opacity"
+            className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[2px] transition-opacity"
             onClick={onCloseMobile}
           />
-          {/* Drawer */}
           <div className="fixed inset-y-0 left-0 w-72 max-w-[85vw] h-full z-50 shadow-2xl animate-in slide-in-from-left duration-200">
             {sidebarContent}
           </div>

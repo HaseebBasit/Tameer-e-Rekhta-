@@ -156,118 +156,199 @@ textarea {
 }
 
 /* ==========================================================================
-   Tameer-e-Rekhta Management Portal — Showcase Theme
-   Purely visual layer scoped to the authenticated portal shell (.portal-main).
-   No markup/behaviour changes: it refines cards, heroes, inputs, tables and
-   remaps the public-site green accents to the portal burgundy/gold palette.
+   Tameer-e-Rekhta Management Portal — Modern Theme
+   Visual layer scoped to the authenticated portal. Neutral zinc surfaces,
+   hairline borders, a single burgundy brand accent. No behaviour changes.
    ========================================================================== */
 .portal-shell {
-  background:
-    radial-gradient(1200px 500px at 100% -10%, rgba(128, 15, 53, 0.05), transparent 60%),
-    radial-gradient(900px 400px at -10% 110%, rgba(215, 168, 75, 0.06), transparent 60%),
-    #F5F4F8;
+  background: #FAFAFA;
+  color: #18181B;
+}
+.portal-main {
+  font-feature-settings: "cv11", "ss01";
 }
 
-/* ---- Hero banners (burgundy → ink gradient with quill + calligraphy watermark) */
+/* ---- Page header cards (formerly the decorated hero banners) */
 .portal-hero {
   position: relative;
   overflow: hidden;
-  background:
-    linear-gradient(115deg, #5A0B26 0%, #3B0F22 38%, #1C1A2E 72%, #17243A 100%) !important;
-  border: 1px solid rgba(215, 168, 75, 0.25) !important;
-  box-shadow: 0 18px 40px -18px rgba(90, 11, 38, 0.55) !important;
+  background: #0C0C0F !important;
+  border: 1px solid #1F1F25 !important;
+  border-radius: 1rem !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 12px 32px -16px rgba(0, 0, 0, 0.35) !important;
 }
 .portal-hero::before {
+  /* fine dot grid fading to the right */
   content: "";
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(500px 220px at 85% 0%, rgba(215, 168, 75, 0.22), transparent 70%),
-    repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.025) 0 2px, transparent 2px 14px);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 18px 18px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent 35%, #000 100%);
+          mask-image: linear-gradient(90deg, transparent 0%, transparent 35%, #000 100%);
   pointer-events: none;
 }
 .portal-hero::after {
-  /* Quill silhouette */
+  /* single thin accent line along the top edge */
   content: "";
   position: absolute;
-  right: -10px;
-  bottom: -22px;
-  width: 170px;
-  height: 170px;
-  opacity: 0.16;
+  top: 0;
+  left: 1.5rem;
+  right: 1.5rem;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(229, 72, 120, 0.7), transparent);
   pointer-events: none;
-  background: no-repeat center / contain
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath fill='%23D7A84B' d='M92 4C62 8 38 26 26 52c-4 9-6 18-7 27l-7 17 4 2 7-16c9-2 18-5 26-10 2-1 1-3-1-3-6 1-12 1-17 0 10-2 20-6 28-12 2-1 1-3-1-3-5 0-10 0-14-1 10-4 19-11 26-20 2-2 0-4-2-3-4 1-8 2-12 2C73 25 84 15 92 4z'/%3E%3C/svg%3E");
 }
 .portal-hero > *:not(.absolute) {
   position: relative;
   z-index: 1;
 }
+.portal-hero h1 {
+  letter-spacing: -0.025em;
+  font-weight: 600;
+}
+.portal-hero .text-slate-300 { color: #A1A1AA; }
+.portal-hero .font-urdu { color: #E4C07A; }
+/* role badge → quiet glass pill */
+.portal-hero .bg-\[\#800F35\].rounded-full {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #E4E4E7;
+}
+/* primary hero actions → white / glass */
+.portal-hero button.bg-\[\#D7A84B\],
+.portal-hero button.bg-\[\#800F35\] {
+  background: #FFFFFF;
+  color: #09090B;
+  border-color: transparent;
+  font-weight: 600;
+}
+.portal-hero button.bg-\[\#D7A84B\]:hover,
+.portal-hero button.bg-\[\#800F35\]:hover {
+  background: #E4E4E7;
+}
+.portal-hero button.bg-white\/10 {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.portal-hero button.bg-white\/10:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
 
-/* ---- Cards: softer radius, lavender-tinted hairline, layered shadow */
+/* ---- Cards: clean hairline + subtle shadow */
+.portal-main .bg-white.rounded-lg,
 .portal-main .bg-white.rounded-xl,
 .portal-main .bg-white.rounded-2xl {
-  border-radius: 1rem;
-  border-color: #ECEAF1;
-  box-shadow: 0 1px 2px rgba(23, 36, 58, 0.04), 0 8px 24px -12px rgba(23, 36, 58, 0.10);
-  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+  border-color: #E4E4E7;
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.portal-main .bg-white.rounded-xl,
+.portal-main .bg-white.rounded-2xl {
+  border-radius: 0.875rem;
 }
 .portal-main .grid > .bg-white.rounded-xl:hover,
 .portal-main .grid > .bg-white.rounded-2xl:hover {
-  border-color: rgba(128, 15, 53, 0.18);
-  box-shadow: 0 2px 4px rgba(23, 36, 58, 0.04), 0 18px 36px -16px rgba(128, 15, 53, 0.22);
-  transform: translateY(-2px);
+  border-color: #D4D4D8;
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04), 0 8px 24px -12px rgba(9, 9, 11, 0.12);
+}
+.portal-main .border-slate-200 { border-color: #E4E4E7; }
+.portal-main .border-slate-100 { border-color: #F4F4F5; }
+
+/* KPI numbers & labels */
+.portal-main .text-2xl.font-bold,
+.portal-main .text-3xl.font-bold {
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.portal-main .uppercase.tracking-wider.text-slate-500,
+.portal-main .text-\[11px\].uppercase.tracking-wider {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: #71717A;
 }
 
-/* KPI icon tiles become circular badges, as in the showcase */
-.portal-main .w-9.h-9.rounded-lg,
-.portal-main .w-10.h-10.rounded-lg,
-.portal-main .w-10.h-10.rounded-xl {
-  border-radius: 9999px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 4px 10px -4px rgba(23, 36, 58, 0.18);
-}
-
-/* Headings inside the portal use the display face */
+/* Headings */
 .portal-main h1,
 .portal-main h2,
 .portal-main h3 {
-  font-family: var(--font-outfit), 'Plus Jakarta Sans', sans-serif;
-  letter-spacing: -0.01em;
+  font-family: var(--font-inter), 'Inter', sans-serif;
+  letter-spacing: -0.02em;
 }
+.portal-main .text-\[\#17243A\] { color: #09090B; }
+
+/* ---- Tab bars: modern underline tabs */
+.portal-main .border-b > nav {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  gap: 0.25rem;
+}
+.portal-main .border-b > nav::-webkit-scrollbar { display: none; }
+.portal-main .border-b > nav > button,
+.portal-main .border-b > nav > a {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.portal-main .border-b > nav > .border-\[\#800F35\] {
+  border-color: #09090B;
+  color: #09090B;
+}
+.portal-main .border-b > nav > .text-slate-500 { color: #71717A; }
+.portal-main .border-b > nav > .text-slate-500:hover { color: #18181B; }
 
 /* ---- Tables */
 .portal-main table thead tr,
 .portal-main table thead th {
-  background-color: #F8F6FA;
-  color: #4B5568;
+  background-color: #FAFAFA;
+  color: #71717A;
+}
+.portal-main table thead th {
+  font-weight: 500;
+  border-bottom: 1px solid #E4E4E7;
 }
 .portal-main table tbody tr {
-  transition: background-color 0.15s ease;
+  transition: background-color 0.12s ease;
 }
 .portal-main table tbody tr:hover {
-  background-color: #FCF8FA;
+  background-color: #FAFAFA;
 }
 
 /* ---- Form controls */
 .portal-main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
 .portal-main select,
 .portal-main textarea {
-  border-color: #E4E2EA;
+  border-color: #E4E4E7;
+  border-radius: 0.5rem;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 .portal-main input:not([type="checkbox"]):not([type="radio"]):focus,
 .portal-main select:focus,
 .portal-main textarea:focus {
   outline: none;
-  border-color: #800F35 !important;
-  box-shadow: 0 0 0 3px rgba(128, 15, 53, 0.12) !important;
+  border-color: #A1A1AA !important;
+  box-shadow: 0 0 0 4px rgba(9, 9, 11, 0.06) !important;
 }
 .portal-main input[type="checkbox"],
 .portal-main input[type="radio"] {
   accent-color: #800F35;
 }
 
-/* ---- Remap public-site green accents to the portal palette */
+/* ---- Buttons: flatter, tighter */
+.portal-main button.shadow-sm,
+.portal-main button.shadow-md {
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.08);
+}
+.portal-main button.active\:scale-95:active {
+  transform: scale(0.98);
+}
+
+/* ---- Remap public-site green accents to the portal accent */
 .portal-main .bg-brand-emerald,
 .portal-main .bg-brand-green,
 .portal-main .bg-brand-pitch,
@@ -285,7 +366,7 @@ textarea {
 }
 .portal-main .text-brand-pitch,
 .portal-main .text-brand-dark {
-  color: #17243A;
+  color: #09090B;
 }
 .portal-main .bg-brand-mint,
 .portal-main .bg-brand-mint\/50,
@@ -297,27 +378,27 @@ textarea {
   border-color: rgba(128, 15, 53, 0.25);
 }
 
-/* Scrollbars inside the portal */
-.portal-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
-.portal-scroll::-webkit-scrollbar-thumb { background: #D9D5E0; border-radius: 9999px; }
-.portal-scroll::-webkit-scrollbar-thumb:hover { background: #BDB6C8; }
+/* ---- Scrollbars */
+.portal-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
+.portal-scroll::-webkit-scrollbar-track { background: transparent; }
+.portal-scroll::-webkit-scrollbar-thumb {
+  background: #D4D4D8;
+  border-radius: 9999px;
+  border: 3px solid #FAFAFA;
+}
+.portal-scroll::-webkit-scrollbar-thumb:hover { background: #A1A1AA; }
 .portal-sidebar-scroll::-webkit-scrollbar { width: 6px; }
-.portal-sidebar-scroll::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 9999px; }
+.portal-sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+.portal-sidebar-scroll::-webkit-scrollbar-thumb { background: #E4E4E7; border-radius: 9999px; }
 
-/* ---- Tab bars: scroll horizontally on small screens instead of wrapping/clipping */
-.portal-main .border-b > nav {
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+/* ---- Modals */
+.portal-main .fixed.inset-0.bg-black\/50,
+.portal-main .fixed.inset-0.bg-black\/60,
+.portal-main .fixed.inset-0.bg-slate-900\/50,
+.portal-main .fixed.inset-0.bg-slate-900\/60 {
+  background-color: rgba(9, 9, 11, 0.45);
+  backdrop-filter: blur(3px);
 }
-.portal-main .border-b > nav::-webkit-scrollbar { display: none; }
-.portal-main .border-b > nav > button,
-.portal-main .border-b > nav > a {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-/* Modals/overlays rendered inside the portal keep comfortable edges on phones */
 @media (max-width: 640px) {
   .portal-main .fixed.inset-0 > div.bg-white {
     max-height: calc(100dvh - 1.5rem);
