@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { API_BASE, fetchWithAuth } from "@/lib/api";
 import {
   Users,
@@ -31,8 +31,14 @@ import {
   X,
   FileCheck,
   Download,
+  Trash2,
+  Mail,
+  ChevronRight,
+  Pencil,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { usePortalUI, SectionHeader, SidePanel, StatusPill, EmptyState, readApi } from "@/components/portal/PortalUI";
+import { fetchWithAuth as apiFetch } from "@/lib/api";
 
 interface OverviewStats {
   totalMembers: number;
@@ -144,14 +150,20 @@ interface LeaveItem {
 function SuperAdminDashboardContent() {
   const searchParams = useSearchParams();
   const { user } = useAuth();
-  const activeTabParam = searchParams.get("tab") || "overview";
-  const [activeTab, setActiveTab] = useState(activeTabParam);
-
-  useEffect(() => {
-    if (activeTabParam && activeTabParam !== activeTab) {
-      setActiveTab(activeTabParam);
-    }
-  }, [activeTabParam, activeTab]);
+  const router = useRouter();
+  const { notify, confirm } = usePortalUI();
+  const activeTab = searchParams.get("tab") || "overview";
+  const selectedDeptCode = searchParams.get("dept");
+  const goTo = useCallback(
+    (tab: string, extra?: Record<string, string>) => {
+      const params = new URLSearchParams();
+      if (tab && tab !== "overview") params.set("tab", tab);
+      Object.entries(extra || {}).forEach(([k, v]) => params.set(k, v));
+      const qs = params.toString();
+      router.push(qs ? `/portal/super-admin?${qs}` : "/portal/super-admin", { scroll: false });
+    },
+    [router]
+  );
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -198,7 +210,6 @@ function SuperAdminDashboardContent() {
   // Modals
   const [showCreateUserModal, setShowCreateUserModal] = useState(false);
   const [showCreateTaskModal, setShowCreateTaskModal] = useState(false);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   // New user form state
   const [newUserName, setNewUserName] = useState("");
@@ -239,6 +250,153 @@ function SuperAdminDashboardContent() {
   const [newTaskDept, setNewTaskDept] = useState("");
   const [newTaskPriority, setNewTaskPriority] = useState("medium");
   const [newTaskDueDate, setNewTaskDueDate] = useState("");
+
+  // Department detail (Departments → single department)
+  interface DeptDetail {
+    department: { name: string; code: string; description?: string; leadName: string; leadEmail?: string };
+    leadership: Array<{ id: string; name: string; email: string; designation?: string; region?: string | null; status: string; isPrimary: boolean }>;
+    members: Array<{ id: string; name: string; email: string; role: string; designation?: string; region?: string | null; status: string; isPrimary: boolean }>;
+    memberStats: { total: number; active: number; pending: number };
+    tasks: Array<TaskItem>;
+    taskStats: { total: number; active: number; inReview: number; completed: number };
+    leaves: Array<{ _id?: string; id?: string; memberName: string; leaveType: string; startDate: string; endDate: string; status: string }>;
+  }
+  const [deptDetail, setDeptDetail] = useState<DeptDetail | null>(null);
+  const [deptLoading, setDeptLoading] = useState(false);
+
+  // User management panel
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [panelBusy, setPanelBusy] = useState<string | null>(null);
+  const [resetResult, setResetResult] = useState<{ url: string; emailed: boolean; expiresAt: string } | null>(null);
+  const [editRole, setEditRole] = useState("");
+  const [editDesignation, setEditDesignation] = useState("");
+  const [fullAuditLogs, setFullAuditLogs] = useState<AuditLogItem[] | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== "departments" || !selectedDeptCode) {
+      setDeptDetail(null);
+      return;
+    }
+    let cancelled = false;
+    setDeptLoading(true);
+    apiFetch(`/super-admin/departments/${encodeURIComponent(selectedDeptCode)}`)
+      .then(readApi)
+      .then(({ ok, data }) => {
+        if (!cancelled) setDeptDetail(ok ? data : null);
+      })
+      .catch(() => !cancelled && setDeptDetail(null))
+      .finally(() => !cancelled && setDeptLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedDeptCode]);
+
+  useEffect(() => {
+    if (activeTab !== "audit") return;
+    apiFetch("/super-admin/audit-logs")
+      .then(readApi)
+      .then(({ ok, data }) => ok && setFullAuditLogs(data.logs || []))
+      .catch(() => null);
+  }, [activeTab]);
+
+  const openUserPanel = (u: PortalUserItem) => {
+    setSelectedUserId(u.id || u._id || null);
+    setResetResult(null);
+    setEditRole(u.role);
+    setEditDesignation(u.designation || "");
+  };
+
+  useEffect(() => {
+    // Keep the edit form in sync when the panel is opened from a department team list
+    if (!selectedUserId) return;
+    const u = usersList.find((x) => (x.id || x._id) === selectedUserId);
+    if (u) {
+      setEditRole(u.role);
+      setEditDesignation(u.designation || "");
+    }
+  }, [selectedUserId, usersList]);
+
+  const handleResetPassword = async (u: PortalUserItem) => {
+    const { confirmed } = await confirm({
+      title: `Reset password for ${u.name}?`,
+      message: (
+        <>
+          A one-time reset link (valid 24 hours) will be emailed to <strong>{u.email}</strong>. They will be signed out of
+          all devices. You will also get the link to share directly.
+        </>
+      ),
+      confirmLabel: "Send reset link",
+    });
+    if (!confirmed) return;
+    setPanelBusy("reset");
+    try {
+      const { ok, data, error } = await readApi(
+        await apiFetch(`/super-admin/users/${u.id || u._id}/reset-password`, { method: "POST", body: JSON.stringify({}) })
+      );
+      if (!ok) return notify(error || "Could not reset password.", "error");
+      setResetResult({ url: data.resetUrl, emailed: Boolean(data.emailed), expiresAt: data.expiresAt });
+      notify(data.message || "Password reset link issued.");
+    } catch {
+      notify("Network error while resetting password.", "error");
+    } finally {
+      setPanelBusy(null);
+    }
+  };
+
+  const handleDeleteUser = async (u: PortalUserItem) => {
+    const { confirmed } = await confirm({
+      title: `Delete ${u.name}'s account?`,
+      message: "This permanently removes the account and cannot be undone. Their past tasks and audit history remain.",
+      confirmLabel: "Delete account",
+      tone: "danger",
+      requireText: u.email,
+    });
+    if (!confirmed) return;
+    setPanelBusy("delete");
+    try {
+      const { ok, data, error } = await readApi(
+        await apiFetch(`/super-admin/users/${u.id || u._id}`, {
+          method: "DELETE",
+          body: JSON.stringify({ confirmEmail: u.email }),
+        })
+      );
+      if (!ok) return notify(error || "Could not delete user.", "error");
+      notify(data.message || "User deleted.");
+      setSelectedUserId(null);
+      fetchUsers();
+      fetchOverview();
+    } catch {
+      notify("Network error while deleting user.", "error");
+    } finally {
+      setPanelBusy(null);
+    }
+  };
+
+  const handleSaveAccess = async (u: PortalUserItem) => {
+    const body: Record<string, string> = {};
+    if (editRole && editRole !== u.role) body.role = editRole;
+    if ((editDesignation || "") !== (u.designation || "")) body.designation = editDesignation;
+    if (Object.keys(body).length === 0) return notify("Nothing changed.", "info");
+    const { confirmed } = await confirm({
+      title: `Update access for ${u.name}?`,
+      message: body.role ? "Changing the role signs them out so the new permissions take effect." : "Their designation will be updated.",
+      confirmLabel: "Save changes",
+    });
+    if (!confirmed) return;
+    setPanelBusy("access");
+    try {
+      const { ok, error } = await readApi(
+        await apiFetch(`/super-admin/users/${u.id || u._id}`, { method: "PATCH", body: JSON.stringify(body) })
+      );
+      if (!ok) return notify(error || "Could not update access.", "error");
+      notify(`${u.name}'s access was updated.`);
+      fetchUsers();
+    } catch {
+      notify("Network error while updating access.", "error");
+    } finally {
+      setPanelBusy(null);
+    }
+  };
 
   const fetchOverview = useCallback(async () => {
     try {
@@ -388,16 +546,15 @@ function SuperAdminDashboardContent() {
       }
 
       if (success) {
-        setActionSuccess(`Leave request successfully ${reviewAction === "approve" ? "Approved" : "Rejected"}.`);
+        notify(`Leave request successfully ${reviewAction === "approve" ? "Approved" : "Rejected"}.`);
         setSelectedLeaveForReview(null);
         setReviewNotes("");
         fetchLeaves();
-        setTimeout(() => setActionSuccess(null), 4000);
       } else {
-        alert("Failed to review leave request.");
+        notify("Failed to review leave request.", "error");
       }
     } catch {
-      alert("Network error while reviewing leave request.");
+      notify("Network error while reviewing leave request.", "error");
     } finally {
       setSubmittingReview(false);
     }
@@ -405,7 +562,17 @@ function SuperAdminDashboardContent() {
 
   const handleToggleUserStatus = async (userId: string, currentStatus: string) => {
     const nextStatus = currentStatus === "active" ? "suspended" : "active";
-    if (!confirm(`Are you sure you want to change user status to '${nextStatus}'?`)) return;
+    const target = usersList.find((u) => (u.id || u._id) === userId);
+    const { confirmed } = await confirm({
+      title: nextStatus === "suspended" ? `Suspend ${target?.name || "this user"}?` : `Re-activate ${target?.name || "this user"}?`,
+      message:
+        nextStatus === "suspended"
+          ? "They will be signed out immediately and cannot log in until re-activated."
+          : "They will be able to sign in to the portal again.",
+      confirmLabel: nextStatus === "suspended" ? "Suspend account" : "Activate account",
+      tone: nextStatus === "suspended" ? "danger" : "primary",
+    });
+    if (!confirmed) return;
 
     try {
       const res = await fetch(`${API_BASE}/super-admin/users/${userId}`, {
@@ -418,13 +585,12 @@ function SuperAdminDashboardContent() {
         body: JSON.stringify({ status: nextStatus }),
       });
       if (res.ok) {
-        setActionSuccess(`User status successfully changed to '${nextStatus}'.`);
+        notify(`User status successfully changed to '${nextStatus}'.`);
         fetchUsers();
         fetchOverview();
-        setTimeout(() => setActionSuccess(null), 3000);
       }
     } catch {
-      alert("Failed to update user status.");
+      notify("Failed to update user status.", "error");
     }
   };
 
@@ -463,18 +629,17 @@ function SuperAdminDashboardContent() {
             status: "Pending Activation",
           });
         }
-        setActionSuccess(`User '${newUserName}' created successfully! Activation link generated.`);
+        notify(`User '${newUserName}' created successfully! Activation link generated.`);
         setNewUserName("");
         setNewUserEmail("");
         setNewUserDesignation("");
         fetchUsers();
         fetchOverview();
-        setTimeout(() => setActionSuccess(null), 5000);
       } else {
-        alert(data.error || "Failed to create user.");
+        notify(data.error || "Failed to create user.", "error");
       }
     } catch {
-      alert("Network error while creating user.");
+      notify("Network error while creating user.", "error");
     }
   };
 
@@ -499,13 +664,12 @@ function SuperAdminDashboardContent() {
           designation: targetUser?.designation || "Staff",
           status: "Pending Activation",
         });
-        setActionSuccess(`New activation link generated for ${userName} (valid for 7 days).`);
-        setTimeout(() => setActionSuccess(null), 5000);
+        notify(`New activation link generated for ${userName} (valid for 7 days).`);
       } else {
-        alert(data.error || "Failed to regenerate activation link.");
+        notify(data.error || "Failed to regenerate activation link.", "error");
       }
     } catch {
-      alert("Network error while regenerating activation link.");
+      notify("Network error while regenerating activation link.", "error");
     }
   };
 
@@ -518,7 +682,13 @@ function SuperAdminDashboardContent() {
   };
 
   const handleRevokeActivation = async (userId: string, userName: string) => {
-    if (!confirm(`Are you sure you want to revoke the active activation link for ${userName}? The existing link will immediately stop working.`)) return;
+    const { confirmed } = await confirm({
+      title: `Revoke activation link for ${userName}?`,
+      message: "The link that was shared will stop working immediately. You can generate a new one later.",
+      confirmLabel: "Revoke link",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`${API_BASE}/super-admin/users/${userId}/revoke-activation`, {
         method: "POST",
@@ -527,14 +697,13 @@ function SuperAdminDashboardContent() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setActionSuccess(`Activation link revoked for ${userName}.`);
+        notify(`Activation link revoked for ${userName}.`);
         fetchUsers();
-        setTimeout(() => setActionSuccess(null), 4000);
       } else {
-        alert(data.error || "Failed to revoke activation link.");
+        notify(data.error || "Failed to revoke activation link.", "error");
       }
     } catch {
-      alert("Network error while revoking activation link.");
+      notify("Network error while revoking activation link.", "error");
     }
   };
 
@@ -551,13 +720,13 @@ function SuperAdminDashboardContent() {
       if (res.ok && data.success) {
         setBulkActivations(data.links || []);
         fetchUsers();
-        setActionSuccess(`Generated ${data.count} single-use activation links! You can copy them individually below.`);
+        notify(`Generated ${data.count} single-use activation links! You can copy them individually below.`);
       } else {
-        alert(data.error || "Failed to bulk generate activation links.");
+        notify(data.error || "Failed to bulk generate activation links.", "error");
       }
     } catch {
       setBulkGenerating(false);
-      alert("Network error during bulk activation link generation.");
+      notify("Network error during bulk activation link generation.", "error");
     }
   };
 
@@ -603,10 +772,9 @@ function SuperAdminDashboardContent() {
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
 
-      setActionSuccess(`${filename} downloaded successfully!`);
-      setTimeout(() => setActionSuccess(null), 4000);
+      notify(`${filename} downloaded successfully!`);
     } catch (err: any) {
-      alert(err.message || "Network error while downloading PDF.");
+      notify(err.message || "Network error while downloading PDF.", "error");
     } finally {
       setDownloadingDept(null);
     }
@@ -637,17 +805,16 @@ function SuperAdminDashboardContent() {
       const data = await res.json();
       if (res.ok && data.success) {
         setShowCreateTaskModal(false);
-        setActionSuccess(`Task '${newTaskTitle}' created for ${newTaskDept}!`);
+        notify(`Task '${newTaskTitle}' created for ${newTaskDept}!`);
         setNewTaskTitle("");
         setNewTaskDesc("");
         fetchTasks();
         fetchOverview();
-        setTimeout(() => setActionSuccess(null), 4000);
       } else {
-        alert(data.error || "Failed to create task.");
+        notify(data.error || "Failed to create task.", "error");
       }
     } catch {
-      alert("Network error while creating task.");
+      notify("Network error while creating task.", "error");
     }
   };
 
@@ -700,335 +867,188 @@ function SuperAdminDashboardContent() {
     return true;
   });
 
+  const refreshAll = () => {
+    fetchOverview();
+    fetchUsers();
+    fetchAssessments();
+    fetchTasks();
+    fetchLeaves();
+  };
+
+  const refreshButton = (
+    <button
+      onClick={refreshAll}
+      disabled={loading}
+      className="px-3 py-2 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium rounded-lg border border-zinc-200 transition flex items-center gap-1.5"
+    >
+      <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+      Refresh
+    </button>
+  );
+
+  const selectedUser = selectedUserId ? usersList.find((u) => (u.id || u._id) === selectedUserId) || null : null;
+
   return (
-    <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      {/* Executive Command Header */}
-      <div className="portal-hero text-white rounded-2xl p-5 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-[#233550]">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="font-urdu text-lg sm:text-xl text-[#D7A84B] font-bold">
-              صدارتی دیوان
-            </span>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#800F35] text-white font-medium border border-[#9F1239]">
-              Founder & President
-            </span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
-            Executive Command Overview
-          </h1>
-          <p className="text-xs text-slate-300 max-w-xl">
-            Central executive oversight governing all departmental divisions, confidential grading, HR privileges, and organizational tasks.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 self-stretch sm:self-auto shrink-0">
-          <button
-            onClick={() => {
-              fetchOverview();
-              fetchUsers();
-              fetchAssessments();
-              fetchTasks();
-              fetchLeaves();
-            }}
-            disabled={loading}
-            className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg border border-white/20 transition active:scale-95 flex items-center gap-1.5"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
-          <button
-            onClick={() => setShowCreateUserModal(true)}
-            className="px-4 py-2 bg-[#D7A84B] hover:bg-[#C2943A] text-[#17243A] text-xs font-bold rounded-lg shadow-sm transition active:scale-95 flex items-center gap-1.5"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Member
-          </button>
-        </div>
-      </div>
-
-      {/* Success Notification Alert */}
-      {actionSuccess && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          <span className="font-semibold">{actionSuccess}</span>
-        </div>
-      )}
-
-      {/* 1. KPI Statistics Overview Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Members */}
-        <div className="bg-white rounded-xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Total Members
-            </span>
-            <div className="w-9 h-9 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600">
-              <Users className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-[#17243A]">
-              {loading ? "..." : (stats?.totalMembers ?? 0)}
-            </span>
-            <span className="text-xs text-emerald-600 font-semibold flex items-center">
-              <TrendingUp className="w-3 h-3 mr-0.5" /> {stats?.activeMembers ?? 0} Active
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">
-            {stats?.inactiveMembers ?? 0} inactive accounts
-          </p>
-        </div>
-
-        {/* Active Tasks */}
-        <div className="bg-white rounded-xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Active Tasks
-            </span>
-            <div className="w-9 h-9 rounded-lg bg-rose-50 flex items-center justify-center text-[#800F35]">
-              <CheckSquare className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-[#17243A]">
-              {loading ? "..." : (stats?.activeTasksCount ?? 0)}
-            </span>
-            <span className="text-xs text-[#800F35] font-semibold">
-              {stats?.pendingReviewCount ?? 0} Under Review
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">
-            {stats?.completedTasksCount ?? 0} completed deliverables
-          </p>
-        </div>
-
-        {/* Confidential Assessments */}
-        <div className="bg-white rounded-xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Confidential Grading
-            </span>
-            <div className="w-9 h-9 rounded-lg bg-amber-50 flex items-center justify-center text-amber-700">
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-[#17243A]">
-              {loading ? "..." : (stats?.assessmentsCount ?? 0)}
-            </span>
-            <span className="text-xs text-amber-600 font-semibold">
-              Evaluations
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">
-            Scores strictly confidential to Super Admin
-          </p>
-        </div>
-
-        {/* Active Departments */}
-        <div className="bg-white rounded-xl p-4 sm:p-5 border border-slate-200 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              Active Divisions
-            </span>
-            <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
-              <Building2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-[#17243A]">{departments.length > 0 ? `${departments.length} Departments` : "6 Departments"}</span>
-            <span className="text-xs text-emerald-600 font-semibold">Configured</span>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">
-            {departments.length > 0 ? departments.map((d) => d.name).join(", ") : "Literature, Content Creation, Outreach & Marketing, Media, HR, Welfare"}
-          </p>
-        </div>
-      </div>
-
-      {/* 2. Sub-Section: Tab Navigation */}
-      <div className="border-b border-slate-200">
-        <nav className="flex space-x-6 overflow-x-auto pb-1 text-xs font-semibold">
-          <button
-            onClick={() => {
-              setActiveTab("overview");
-              window.history.replaceState(null, "", "/portal/super-admin");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "overview"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <TrendingUp className="w-3.5 h-3.5" />
-            Department Workspaces
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab("users");
-              window.history.replaceState(null, "", "/portal/super-admin?tab=users");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "users"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            User Management ({usersList.length})
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab("tasks");
-              window.history.replaceState(null, "", "/portal/super-admin?tab=tasks");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "tasks"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <CheckSquare className="w-3.5 h-3.5" />
-            Organization Tasks ({tasksList.length})
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab("leaves");
-              window.history.replaceState(null, "", "/portal/super-admin?tab=leaves");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "leaves"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            Leave Management ({leavesList.length})
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab("assessments");
-              window.history.replaceState(null, "", "/portal/super-admin?tab=assessments");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "assessments"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            Confidential Grading Archive ({assessmentsList.length})
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab("audit");
-              window.history.replaceState(null, "", "/portal/super-admin?tab=audit");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "audit"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Audit Logs
-          </button>
-        </nav>
-      </div>
-
-      {/* TAB CONTENT 1: OVERVIEW / DEPARTMENT WORKSPACES */}
+    <div className="max-w-7xl mx-auto pb-12">
+      {/* ================= OVERVIEW (Executive Dashboard) ================= */}
       {activeTab === "overview" && (
-        <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold font-heading text-brand-pitch">Department Breakdown</h2>
-            <span className="text-2xs text-gray-500">Live Scoped Workspaces</span>
+        <div className="space-y-8">
+          <div className="portal-hero text-white rounded-2xl p-5 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-[#233550]">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="font-urdu text-lg sm:text-xl text-[#D7A84B] font-bold">صدارتی دیوان</span>
+                <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#800F35] text-white font-medium border border-[#9F1239]">
+                  Founder & President
+                </span>
+              </div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Executive Dashboard</h1>
+              <p className="text-xs text-slate-300 max-w-xl">
+                Organization-wide snapshot. Use the sidebar to open a section — each one shows only its own records.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 self-stretch sm:self-auto shrink-0">
+              <button
+                onClick={refreshAll}
+                disabled={loading}
+                className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg border border-white/20 transition active:scale-95 flex items-center gap-1.5"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                Refresh
+              </button>
+              <button
+                onClick={() => setShowCreateUserModal(true)}
+                className="px-4 py-2 bg-[#D7A84B] hover:bg-[#C2943A] text-[#17243A] text-xs font-bold rounded-lg shadow-sm transition active:scale-95 flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Member
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {departments.length === 0 ? (
-              <div className="col-span-full py-12 text-center bg-gray-50/60 rounded-2xl border border-dashed border-gray-200">
-                <Building2 className="w-10 h-10 text-gray-300 mx-auto mb-2" />
-                <p className="text-sm font-semibold text-gray-600">No departments configured yet.</p>
-                <p className="text-xs text-gray-400 mt-1">Departments will appear here once officially configured.</p>
-              </div>
-            ) : (
-              departments.map((dept) => (
-                <div
-                  key={dept.code}
-                  className="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs hover:border-brand-emerald/40 transition-all"
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              {
+                label: "Total Members",
+                value: stats?.totalMembers ?? 0,
+                hint: `${stats?.activeMembers ?? 0} active · ${stats?.inactiveMembers ?? 0} pending`,
+                icon: Users,
+                tone: "bg-indigo-50 text-indigo-600",
+                onClick: () => goTo("users"),
+              },
+              {
+                label: "Active Tasks",
+                value: stats?.activeTasksCount ?? 0,
+                hint: `${stats?.pendingReviewCount ?? 0} under review · ${stats?.completedTasksCount ?? 0} done`,
+                icon: CheckSquare,
+                tone: "bg-rose-50 text-[#800F35]",
+                onClick: () => goTo("tasks"),
+              },
+              {
+                label: "Pending Leaves",
+                value: leaveStats?.pending ?? 0,
+                hint: `${leaveStats?.total ?? 0} requests in total`,
+                icon: Calendar,
+                tone: "bg-amber-50 text-amber-700",
+                onClick: () => goTo("leaves"),
+              },
+              {
+                label: "Departments",
+                value: departments.length,
+                hint: "Open a department for its team and work",
+                icon: Building2,
+                tone: "bg-emerald-50 text-emerald-600",
+                onClick: () => goTo("departments"),
+              },
+            ].map((kpi) => {
+              const Icon = kpi.icon;
+              return (
+                <button
+                  key={kpi.label}
+                  onClick={kpi.onClick}
+                  className="text-left bg-white rounded-xl p-4 sm:p-5 border border-slate-200 shadow-sm hover:border-[#800F35]/30 hover:shadow transition"
                 >
-                  <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-                    <div className="flex items-center gap-2.5">
-                      <div className="p-2 rounded-xl bg-brand-mint/50 text-brand-pitch font-bold text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{kpi.label}</span>
+                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${kpi.tone}`}>
+                      <Icon className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="mt-3 text-2xl font-bold text-[#17243A]">{loading ? "…" : kpi.value}</div>
+                  <p className="text-[11px] text-slate-400 mt-1">{kpi.hint}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-base font-semibold text-zinc-900">Departments</h2>
+              <button onClick={() => goTo("departments")} className="text-xs font-medium text-[#800F35] hover:underline">
+                View all
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {departments.length === 0 ? (
+                <div className="col-span-full bg-white rounded-2xl border border-dashed border-zinc-200">
+                  <EmptyState icon={Building2} title="No departments configured yet." />
+                </div>
+              ) : (
+                departments.map((dept) => (
+                  <button
+                    key={dept.code}
+                    onClick={() => goTo("departments", { dept: dept.code })}
+                    className="text-left bg-white p-5 rounded-2xl border border-zinc-200 hover:border-[#800F35]/30 hover:shadow-sm transition"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-zinc-100 text-zinc-800 font-bold text-xs flex items-center justify-center">
                         {dept.code}
                       </div>
-                      <div>
-                        <h3 className="font-bold text-sm text-brand-pitch">{dept.name}</h3>
-                        <p className="text-2xs text-gray-500">Lead: {dept.leadName}</p>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="font-semibold text-sm text-zinc-900 truncate">{dept.name}</h3>
+                        <p className="text-xs text-zinc-500 truncate">Lead: {dept.leadName}</p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-zinc-400" />
+                    </div>
+                    <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                      <div className="bg-zinc-50 rounded-lg py-2">
+                        <div className="text-sm font-semibold text-zinc-900">{dept.memberCount}</div>
+                        <div className="text-[11px] text-zinc-500">Members</div>
+                      </div>
+                      <div className="bg-zinc-50 rounded-lg py-2">
+                        <div className="text-sm font-semibold text-sky-700">{dept.activeTasks}</div>
+                        <div className="text-[11px] text-zinc-500">Active</div>
+                      </div>
+                      <div className="bg-zinc-50 rounded-lg py-2">
+                        <div className="text-sm font-semibold text-emerald-700">{dept.completedTasks}</div>
+                        <div className="text-[11px] text-zinc-500">Done</div>
                       </div>
                     </div>
-                    <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-green-50 text-green-700">
-                      Active
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 py-4 text-center">
-                    <div className="bg-gray-50 p-2.5 rounded-xl">
-                      <span className="text-xs font-bold text-brand-pitch block">{dept.memberCount}</span>
-                      <span className="text-2xs text-gray-500 block">Members</span>
-                    </div>
-                    <div className="bg-gray-50 p-2.5 rounded-xl">
-                      <span className="text-xs font-bold text-blue-700 block">{dept.activeTasks}</span>
-                      <span className="text-2xs text-gray-500 block">In Progress</span>
-                    </div>
-                    <div className="bg-gray-50 p-2.5 rounded-xl">
-                      <span className="text-xs font-bold text-emerald-700 block">{dept.completedTasks}</span>
-                      <span className="text-2xs text-gray-500 block">Done</span>
-                    </div>
-                  </div>
-
-                  <div className="pt-2">
-                    <button
-                      onClick={() => {
-                        setActiveTab("tasks");
-                        window.history.replaceState(null, "", "/portal/super-admin?tab=tasks");
-                      }}
-                      className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold text-brand-emerald bg-brand-mint/30 hover:bg-brand-mint/60 transition-colors"
-                    >
-                      View Department Tasks
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
+                  </button>
+                ))
+              )}
+            </div>
           </div>
 
-          {/* Recent Audit Activity Snapshot */}
-          <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-xs">
-            <h3 className="text-sm font-bold font-heading text-brand-pitch mb-4">Recent Organizational Activity</h3>
+          <div className="bg-white p-5 sm:p-6 rounded-2xl border border-zinc-200">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-zinc-900">Recent activity</h3>
+              <button onClick={() => goTo("audit")} className="text-xs font-medium text-[#800F35] hover:underline">
+                Full audit log
+              </button>
+            </div>
             {auditLogs.length === 0 ? (
-              <p className="text-xs text-gray-500 py-4 text-center">No audit records recorded yet.</p>
+              <p className="text-xs text-zinc-500 py-4 text-center">No activity recorded yet.</p>
             ) : (
-              <div className="divide-y divide-gray-100">
-                {auditLogs.slice(0, 5).map((log) => (
+              <div className="divide-y divide-zinc-100">
+                {auditLogs.slice(0, 6).map((log) => (
                   <div key={log._id} className="py-3 flex items-start justify-between gap-4">
-                    <div>
-                      <p className="text-xs font-semibold text-brand-pitch">{log.description}</p>
-                      <div className="flex items-center gap-2 mt-1 text-2xs text-gray-500">
-                        <span className="font-bold text-brand-emerald">{log.actorName}</span>
-                        <span>({log.actorRole})</span>
-                        <span>•</span>
-                        <span>{log.module}</span>
-                      </div>
+                    <div className="min-w-0">
+                      <p className="text-sm text-zinc-800">{log.description}</p>
+                      <p className="text-xs text-zinc-500 mt-0.5">
+                        {log.actorName} · {log.module}
+                      </p>
                     </div>
-                    <span className="text-2xs text-gray-400 shrink-0 font-mono">
-                      {new Date(log.createdAt).toLocaleDateString()}
-                    </span>
+                    <span className="text-xs text-zinc-400 shrink-0">{new Date(log.createdAt).toLocaleDateString()}</span>
                   </div>
                 ))}
               </div>
@@ -1037,14 +1057,240 @@ function SuperAdminDashboardContent() {
         </div>
       )}
 
+      {/* ================= DEPARTMENTS: list → single department ================= */}
+      {activeTab === "departments" && !selectedDeptCode && (
+        <div>
+          <SectionHeader
+            title="Departments"
+            description="Choose a department to see its leadership, team, tasks and leave."
+            actions={refreshButton}
+          />
+          <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
+            {departments.length === 0 ? (
+              <EmptyState icon={Building2} title="No departments configured yet." />
+            ) : (
+              <ul className="divide-y divide-zinc-100">
+                {departments.map((dept) => (
+                  <li key={dept.code}>
+                    <button
+                      onClick={() => goTo("departments", { dept: dept.code })}
+                      className="w-full text-left px-4 sm:px-5 py-4 flex items-center gap-4 hover:bg-zinc-50 transition"
+                    >
+                      <div className="w-10 h-10 rounded-xl bg-zinc-100 text-zinc-800 font-bold text-xs flex items-center justify-center shrink-0">
+                        {dept.code}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-semibold text-zinc-900">{dept.name}</div>
+                        <div className="text-xs text-zinc-500 truncate">Lead: {dept.leadName}</div>
+                      </div>
+                      <div className="hidden sm:flex items-center gap-6 text-xs text-zinc-500">
+                        <span>
+                          <strong className="text-zinc-900">{dept.memberCount}</strong> members
+                        </span>
+                        <span>
+                          <strong className="text-sky-700">{dept.activeTasks}</strong> active
+                        </span>
+                        <span>
+                          <strong className="text-emerald-700">{dept.completedTasks}</strong> done
+                        </span>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === "departments" && selectedDeptCode && (
+        <div>
+          <SectionHeader
+            onBack={() => goTo("departments")}
+            backLabel="All departments"
+            eyebrow={deptDetail?.department.code || selectedDeptCode}
+            title={deptDetail?.department.name || (deptLoading ? "Loading…" : "Department")}
+            description={deptDetail?.department.description || undefined}
+            actions={
+              <button
+                onClick={() => {
+                  setNewTaskDept(deptDetail?.department.name || "");
+                  setShowCreateTaskModal(true);
+                }}
+                className="px-3 py-2 bg-[#800F35] hover:bg-[#6A0C2B] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" /> New task for this department
+              </button>
+            }
+          />
+
+          {deptLoading && !deptDetail ? (
+            <div className="py-16 text-center text-sm text-zinc-500">Loading department…</div>
+          ) : !deptDetail ? (
+            <div className="bg-white rounded-2xl border border-zinc-200">
+              <EmptyState icon={Building2} title="Department not found." description="It may have been renamed or deactivated." />
+            </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  { label: "Members", value: deptDetail.memberStats.total, hint: `${deptDetail.memberStats.active} active` },
+                  { label: "Active tasks", value: deptDetail.taskStats.active, hint: `${deptDetail.taskStats.inReview} in review` },
+                  { label: "Completed", value: deptDetail.taskStats.completed, hint: `${deptDetail.taskStats.total} total tasks` },
+                  { label: "Pending accounts", value: deptDetail.memberStats.pending, hint: "Not yet activated" },
+                ].map((k) => (
+                  <div key={k.label} className="bg-white rounded-xl border border-zinc-200 p-4">
+                    <div className="text-xs text-zinc-500">{k.label}</div>
+                    <div className="text-2xl font-semibold text-zinc-900 mt-1">{k.value}</div>
+                    <div className="text-[11px] text-zinc-400 mt-0.5">{k.hint}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="bg-white rounded-2xl border border-zinc-200 p-5">
+                  <h3 className="text-sm font-semibold text-zinc-900 mb-3">Leadership</h3>
+                  {deptDetail.leadership.length === 0 ? (
+                    <p className="text-xs text-zinc-500">No head or director assigned yet.</p>
+                  ) : (
+                    <ul className="space-y-3">
+                      {deptDetail.leadership.map((m) => (
+                        <li key={m.id} className="flex items-center gap-3">
+                          <div className="w-8 h-8 rounded-full bg-[#800F35] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                            {m.name.charAt(0)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-zinc-900 truncate">{m.name}</div>
+                            <div className="text-xs text-zinc-500 capitalize">
+                              {(m.designation || "").replace(/_/g, " ")}
+                              {m.region ? ` · ${m.region}` : ""}
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="lg:col-span-2 bg-white rounded-2xl border border-zinc-200 overflow-hidden">
+                  <div className="px-5 py-4 border-b border-zinc-100 flex items-center justify-between">
+                    <h3 className="text-sm font-semibold text-zinc-900">Team ({deptDetail.members.length})</h3>
+                  </div>
+                  {deptDetail.members.length === 0 ? (
+                    <EmptyState icon={Users} title="No members in this department yet." />
+                  ) : (
+                    <div className="overflow-x-auto max-h-[420px]">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-zinc-50 text-xs text-zinc-500 sticky top-0">
+                          <tr>
+                            <th className="py-2.5 px-4 font-medium">Name</th>
+                            <th className="py-2.5 px-4 font-medium">Designation</th>
+                            <th className="py-2.5 px-4 font-medium">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-100">
+                          {deptDetail.members.map((m) => (
+                            <tr
+                              key={m.id}
+                              onClick={() => {
+                                setSelectedUserId(m.id);
+                              }}
+                              className="hover:bg-zinc-50 cursor-pointer"
+                            >
+                              <td className="py-2.5 px-4">
+                                <div className="font-medium text-zinc-900">{m.name}</div>
+                                <div className="text-xs text-zinc-500">{m.email}</div>
+                              </td>
+                              <td className="py-2.5 px-4 text-xs text-zinc-600 capitalize">
+                                {(m.designation || "member").replace(/_/g, " ")}
+                                {!m.isPrimary && <span className="ml-1 text-zinc-400">(secondary)</span>}
+                              </td>
+                              <td className="py-2.5 px-4">
+                                <StatusPill status={m.status} />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-2 bg-white rounded-2xl border border-zinc-200 overflow-hidden">
+                  <div className="px-5 py-4 border-b border-zinc-100">
+                    <h3 className="text-sm font-semibold text-zinc-900">Recent tasks</h3>
+                  </div>
+                  {deptDetail.tasks.length === 0 ? (
+                    <EmptyState icon={CheckSquare} title="No tasks for this department yet." />
+                  ) : (
+                    <ul className="divide-y divide-zinc-100">
+                      {deptDetail.tasks.slice(0, 12).map((t) => (
+                        <li key={t._id || t.id} className="px-5 py-3 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-sm text-zinc-900 truncate">{t.title}</div>
+                            <div className="text-xs text-zinc-500">
+                              {t.assignedMemberName || "Unassigned"}
+                              {t.dueDate ? ` · due ${new Date(t.dueDate).toLocaleDateString()}` : ""}
+                            </div>
+                          </div>
+                          <StatusPill status={t.status} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
+                  <div className="px-5 py-4 border-b border-zinc-100">
+                    <h3 className="text-sm font-semibold text-zinc-900">Recent leave</h3>
+                  </div>
+                  {deptDetail.leaves.length === 0 ? (
+                    <EmptyState icon={Calendar} title="No leave requests." />
+                  ) : (
+                    <ul className="divide-y divide-zinc-100">
+                      {deptDetail.leaves.slice(0, 8).map((l) => (
+                        <li key={l._id || l.id} className="px-5 py-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm text-zinc-900 truncate">{l.memberName}</span>
+                            <StatusPill status={l.status} />
+                          </div>
+                          <div className="text-xs text-zinc-500 mt-0.5">
+                            {l.leaveType} · {new Date(l.startDate).toLocaleDateString()} – {new Date(l.endDate).toLocaleDateString()}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* TAB CONTENT 2: USER MANAGEMENT */}
       {activeTab === "users" && (
+        <div>
+        <SectionHeader
+          title="User Directory"
+          description="Click anyone to reset their password, change their access, suspend or delete the account."
+          actions={
+            <>
+              {refreshButton}
+              <button
+                onClick={() => setShowCreateUserModal(true)}
+                className="px-3 py-2 bg-[#800F35] hover:bg-[#6A0C2B] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add member
+              </button>
+            </>
+          }
+        />
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
           <div className="p-5 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-bold font-heading text-brand-pitch">System User Directory</h2>
-              <p className="text-xs text-gray-500">Manage user accounts, privileges, designations, and account activation</p>
-            </div>
+            <div className="text-sm font-medium text-zinc-700">{filteredUsers.length} of {usersList.length} accounts</div>
 
             <div className="flex items-center gap-2">
               <button
@@ -1148,7 +1394,7 @@ function SuperAdminDashboardContent() {
                       </tr>
                     ) : (
                       filteredUsers.map((u) => (
-                        <tr key={u.id || u._id} className="hover:bg-gray-50/60 transition-colors">
+                        <tr key={u.id || u._id} onClick={() => openUserPanel(u)} className="hover:bg-gray-50/60 transition-colors cursor-pointer">
                           <td className="py-3 px-4">
                             <div className="font-semibold text-gray-900">{u.name}</div>
                             <div className="text-2xs text-gray-400 font-mono">{u.email}</div>
@@ -1180,32 +1426,17 @@ function SuperAdminDashboardContent() {
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right space-x-2">
-                            {/* Super Admin accounts are immutable to activation regeneration or suspension */}
-                            {u.role !== "super_admin" && (
-                              <>
-                                {/* Regenerate Activation Link */}
-                                <button
-                                  type="button"
-                                  onClick={() => handleRegenerateActivation(u.id || u._id || "", u.name, u.email)}
-                                  title="Generate new activation link"
-                                  className="px-2 py-1 text-2xs font-medium rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 inline-flex items-center gap-1 transition"
-                                >
-                                  <KeyRound className="w-3 h-3 text-[#800F35]" />
-                                  Link
-                                </button>
-
-                                <button
-                                  onClick={() => handleToggleUserStatus(u.id || u._id || "", u.status)}
-                                  className={`px-2.5 py-1 text-2xs font-semibold rounded-lg transition-colors ${
-                                    u.status === "active"
-                                      ? "bg-red-50 text-red-600 hover:bg-red-100"
-                                      : "bg-emerald-50 text-emerald-600 hover:bg-emerald-100"
-                                  }`}
-                                >
-                                  {u.status === "active" ? "Suspend" : "Activate"}
-                                </button>
-                              </>
-                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openUserPanel(u);
+                              }}
+                              className="px-2.5 py-1 text-2xs font-semibold rounded-lg bg-white border border-zinc-200 text-zinc-800 hover:bg-zinc-50 inline-flex items-center gap-1"
+                            >
+                              Manage
+                              <ChevronRight className="w-3 h-3" />
+                            </button>
                           </td>
                         </tr>
                       ))
@@ -1414,16 +1645,16 @@ function SuperAdminDashboardContent() {
             </div>
           )}
         </div>
+        </div>
       )}
 
       {/* TAB CONTENT 3: TASKS */}
       {activeTab === "tasks" && (
+        <div>
+        <SectionHeader title="Organization Tasks" description="Every task across all departments. Filter by status or create a new one." actions={refreshButton} />
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
           <div className="p-5 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-bold font-heading text-brand-pitch">Organization Milestone Tasks</h2>
-              <p className="text-xs text-gray-500">Cross-departmental task assignments and deliverables</p>
-            </div>
+            <div className="text-sm font-medium text-zinc-700">{filteredTasks.length} tasks</div>
 
             <div className="flex items-center gap-3">
               <select
@@ -1503,30 +1734,17 @@ function SuperAdminDashboardContent() {
             </table>
           </div>
         </div>
+        </div>
       )}
 
       {/* TAB CONTENT 4: LEAVE MANAGEMENT (Phase D.2.2.6 Full Parity) */}
       {activeTab === "leaves" && (
         <div className="space-y-6">
-          {/* Section Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-gray-200 pb-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold font-heading text-[#17243A]">
-                  Organization-Wide Leave & Absence Governance
-                </h2>
-                <span className="text-xs font-serif text-[#D7A84B] font-bold">تعمیرِ ریختہ</span>
-              </div>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Executive oversight of all departmental leave applications, endorsements, and absence records with presidential approval authority
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs px-3 py-1 rounded-full font-medium bg-amber-100 text-amber-800 border border-amber-200">
-                {leavesList.filter((l) => ["pending", "submitted", "dept_approved"].includes(l.status)).length} Awaiting Executive Review
-              </span>
-            </div>
-          </div>
+          <SectionHeader
+            title="Leave Management"
+            description="Every leave request across the organization. Approve or reject pending requests."
+            actions={refreshButton}
+          />
 
           {/* 4 Summary Stat Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1838,13 +2056,13 @@ function SuperAdminDashboardContent() {
 
       {/* TAB CONTENT 5: CONFIDENTIAL ASSESSMENTS */}
       {activeTab === "assessments" && (
+        <div>
+        <SectionHeader
+          title="Confidential Grading"
+          description="Blind evaluations submitted by department heads. Visible only to the Super Admin."
+          actions={refreshButton}
+        />
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-          <div className="p-5 border-b border-gray-100">
-            <h2 className="text-base font-bold font-heading text-brand-pitch">Confidential Performance Grading</h2>
-            <p className="text-xs text-gray-500">
-              Department lead evaluations submitted blindly. Scores and criteria are strictly restricted to Super Admin.
-            </p>
-          </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -1888,15 +2106,14 @@ function SuperAdminDashboardContent() {
             </table>
           </div>
         </div>
+        </div>
       )}
 
       {/* TAB CONTENT 6: AUDIT LOGS */}
       {activeTab === "audit" && (
+        <div>
+        <SectionHeader title="System Audit Logs" description="The latest 100 administrative, sign-in and task events." />
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-          <div className="p-5 border-b border-gray-100">
-            <h2 className="text-base font-bold font-heading text-brand-pitch">Security Audit Trail</h2>
-            <p className="text-xs text-gray-500">Immutable ledger of administrative, authentication, and task events</p>
-          </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -1911,14 +2128,14 @@ function SuperAdminDashboardContent() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 font-mono text-2xs">
-                {auditLogs.length === 0 ? (
+                {(fullAuditLogs ?? auditLogs).length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 text-center text-gray-400">
                       No audit records logged yet.
                     </td>
                   </tr>
                 ) : (
-                  auditLogs.map((log) => (
+                  (fullAuditLogs ?? auditLogs).map((log) => (
                     <tr key={log._id} className="hover:bg-gray-50/60">
                       <td className="py-2.5 px-4 text-gray-400">
                         {new Date(log.createdAt).toLocaleDateString()} {new Date(log.createdAt).toLocaleTimeString()}
@@ -1939,7 +2156,221 @@ function SuperAdminDashboardContent() {
             </table>
           </div>
         </div>
+        </div>
       )}
+
+      {/* USER MANAGEMENT PANEL (opens from the directory or a department team list) */}
+      <SidePanel
+        open={Boolean(selectedUserId)}
+        onClose={() => {
+          setSelectedUserId(null);
+          setResetResult(null);
+        }}
+        title={selectedUser?.name || "User"}
+        subtitle={selectedUser?.email}
+      >
+        {!selectedUser ? (
+          <p className="text-sm text-zinc-500">This user is not in the directory list. Refresh and try again.</p>
+        ) : (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="bg-zinc-50 rounded-lg p-3">
+                <div className="text-xs text-zinc-500">Role</div>
+                <div className="font-medium text-zinc-900 mt-0.5">{selectedUser.role.replace(/_/g, " ")}</div>
+              </div>
+              <div className="bg-zinc-50 rounded-lg p-3">
+                <div className="text-xs text-zinc-500">Status</div>
+                <div className="mt-1">
+                  <StatusPill status={selectedUser.status} />
+                </div>
+              </div>
+              <div className="bg-zinc-50 rounded-lg p-3">
+                <div className="text-xs text-zinc-500">Department</div>
+                <div className="font-medium text-zinc-900 mt-0.5">{selectedUser.department || "—"}</div>
+              </div>
+              <div className="bg-zinc-50 rounded-lg p-3">
+                <div className="text-xs text-zinc-500">Designation</div>
+                <div className="font-medium text-zinc-900 mt-0.5 capitalize">
+                  {(selectedUser.designation || "—").replace(/_/g, " ")}
+                </div>
+              </div>
+              {selectedUser.memberships && selectedUser.memberships.length > 0 && (
+                <div className="col-span-2 bg-zinc-50 rounded-lg p-3">
+                  <div className="text-xs text-zinc-500 mb-1">Also a member of</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedUser.memberships.map((m, i) => (
+                      <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-white border border-zinc-200 text-zinc-700">
+                        {m.department}
+                        {m.designation ? ` · ${m.designation.replace(/_/g, " ")}` : ""}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {selectedUser.role === "super_admin" ? (
+              <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-200 text-sm text-zinc-600">
+                Super Admin accounts are protected: they cannot be suspended, reset or deleted from here.
+              </div>
+            ) : (
+              <>
+                {/* Password reset */}
+                <section className="rounded-xl border border-zinc-200 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
+                        <KeyRound className="w-4 h-4 text-zinc-500" /> Password reset
+                      </h4>
+                      <p className="text-xs text-zinc-500 mt-0.5">Email a one-time reset link and sign them out everywhere.</p>
+                    </div>
+                    <button
+                      onClick={() => handleResetPassword(selectedUser)}
+                      disabled={panelBusy === "reset" || selectedUser.status !== "active"}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 disabled:opacity-40 shrink-0"
+                    >
+                      {panelBusy === "reset" ? "Sending…" : "Reset password"}
+                    </button>
+                  </div>
+                  {selectedUser.status !== "active" && (
+                    <p className="text-xs text-amber-700 mt-2">
+                      This account has not been activated yet — share a new activation link instead.
+                    </p>
+                  )}
+                  {resetResult && (
+                    <div className="mt-3 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs space-y-2">
+                      <p className="text-emerald-800 font-medium flex items-center gap-1.5">
+                        <Mail className="w-3.5 h-3.5" />
+                        {resetResult.emailed ? `Emailed to ${selectedUser.email}.` : "Email is not configured — share this link directly."}
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <input readOnly value={resetResult.url} className="flex-1 min-w-0 bg-white px-2 py-1.5 border border-emerald-200 rounded font-mono text-[11px]" />
+                        <button
+                          onClick={() => {
+                            navigator.clipboard?.writeText(resetResult.url);
+                            notify("Reset link copied.");
+                          }}
+                          className="px-2.5 py-1.5 rounded bg-emerald-600 text-white font-semibold flex items-center gap-1"
+                        >
+                          <Copy className="w-3 h-3" /> Copy
+                        </button>
+                      </div>
+                      <p className="text-emerald-700">Expires {new Date(resetResult.expiresAt).toLocaleString()}.</p>
+                    </div>
+                  )}
+                </section>
+
+                {/* Access */}
+                <section className="rounded-xl border border-zinc-200 p-4 space-y-3">
+                  <h4 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
+                    <Pencil className="w-4 h-4 text-zinc-500" /> Role & designation
+                  </h4>
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="text-xs text-zinc-600">
+                      Role
+                      <select
+                        value={editRole}
+                        onChange={(e) => setEditRole(e.target.value)}
+                        className="mt-1 w-full px-2.5 py-2 rounded-lg border border-zinc-200 text-sm bg-white"
+                      >
+                        {["member", "dept_literature", "dept_media", "dept_oam", "dept_marketing", "dept_outreach", "dept_content", "dept_welfare", "hr", "finance"].map((r) => (
+                          <option key={r} value={r}>
+                            {r.replace(/_/g, " ")}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="text-xs text-zinc-600">
+                      Designation
+                      <select
+                        value={editDesignation}
+                        onChange={(e) => setEditDesignation(e.target.value)}
+                        className="mt-1 w-full px-2.5 py-2 rounded-lg border border-zinc-200 text-sm bg-white"
+                      >
+                        <option value="">None</option>
+                        {(editRole === "hr"
+                          ? ["hr_head", "hr_director", "hr_coordination_incharge", "hr_member"]
+                          : editRole === "finance"
+                          ? ["head_of_finance", "finance_member"]
+                          : editRole === "member"
+                          ? ["member", "volunteer"]
+                          : ["head", "director", "director_graphics", "assistant_director", "coordination_incharge", "head_of_punjab", "head_of_sindh", "member", "volunteer"]
+                        ).map((d) => (
+                          <option key={d} value={d}>
+                            {d.replace(/_/g, " ")}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      onClick={() => handleSaveAccess(selectedUser)}
+                      disabled={panelBusy === "access"}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#800F35] text-white hover:bg-[#6A0C2B] disabled:opacity-40"
+                    >
+                      {panelBusy === "access" ? "Saving…" : "Save access"}
+                    </button>
+                  </div>
+                </section>
+
+                {/* Account status & activation */}
+                <section className="rounded-xl border border-zinc-200 p-4 space-y-3">
+                  <h4 className="text-sm font-semibold text-zinc-900">Account</h4>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedUser.status === "active" ? (
+                      <button
+                        onClick={() => handleToggleUserStatus(selectedUser.id || selectedUser._id || "", selectedUser.status)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100 flex items-center gap-1.5"
+                      >
+                        <UserX className="w-3.5 h-3.5" /> Suspend
+                      </button>
+                    ) : selectedUser.status === "suspended" ? (
+                      <button
+                        onClick={() => handleToggleUserStatus(selectedUser.id || selectedUser._id || "", selectedUser.status)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 flex items-center gap-1.5"
+                      >
+                        <UserCheck className="w-3.5 h-3.5" /> Re-activate
+                      </button>
+                    ) : null}
+                    {selectedUser.status !== "active" && (
+                      <button
+                        onClick={() => handleRegenerateActivation(selectedUser.id || selectedUser._id || "", selectedUser.name, selectedUser.email)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-zinc-800 border border-zinc-200 hover:bg-zinc-50 flex items-center gap-1.5"
+                      >
+                        <Link2 className="w-3.5 h-3.5" /> New activation link
+                      </button>
+                    )}
+                    {selectedUser.activationStatus === "pending" && (
+                      <button
+                        onClick={() => handleRevokeActivation(selectedUser.id || selectedUser._id || "", selectedUser.name)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-rose-700 border border-rose-200 hover:bg-rose-50 flex items-center gap-1.5"
+                      >
+                        <XCircle className="w-3.5 h-3.5" /> Revoke link
+                      </button>
+                    )}
+                  </div>
+                </section>
+
+                {/* Danger zone */}
+                <section className="rounded-xl border border-rose-200 bg-rose-50/40 p-4 flex items-start justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-rose-800">Delete account</h4>
+                    <p className="text-xs text-rose-700/80 mt-0.5">Permanently removes this user. You will be asked to type their email.</p>
+                  </div>
+                  <button
+                    onClick={() => handleDeleteUser(selectedUser)}
+                    disabled={panelBusy === "delete"}
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 disabled:opacity-40 flex items-center gap-1.5 shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  </button>
+                </section>
+              </>
+            )}
+          </div>
+        )}
+      </SidePanel>
 
       {/* MODAL: SUPER ADMIN LEAVE REVIEW */}
       {selectedLeaveForReview && (

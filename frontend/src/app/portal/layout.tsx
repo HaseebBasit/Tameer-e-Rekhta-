@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { PortalSidebar } from "@/components/portal/PortalSidebar";
 import { PortalHeader } from "@/components/portal/PortalHeader";
 import { EmergencyAccessBanner } from "@/components/portal/EmergencyAccessBanner";
+import { PortalUIProvider } from "@/components/portal/PortalUI";
 
 const PUBLIC_PORTAL_ROUTES = [
   "/portal/login",
@@ -32,7 +33,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
   // If visiting a public auth page (login, forgot-password, etc.), render directly
   if (isPublicAuthPage) {
-    return <>{children}</>;
+    return <PortalUIProvider>{children}</PortalUIProvider>;
   }
 
   // Loading state while checking auth
@@ -53,6 +54,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   }
 
   return (
+    <PortalUIProvider>
     <div className="h-screen h-[100dvh] flex overflow-hidden portal-shell">
       {/* Pinned Desktop Sidebar & Mobile Slide-in Drawer */}
       <PortalSidebar
@@ -69,5 +71,6 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
         </main>
       </div>
     </div>
+    </PortalUIProvider>
   );
 }

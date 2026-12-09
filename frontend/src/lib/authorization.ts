@@ -328,14 +328,22 @@ export function isModerator(user?: PortalUser | null): boolean {
 }
 
 /**
- * Exclusive Media Gallery Publishing Checker:
- * ONLY the Media Department Head is authorized to publish, unpublish, or manage gallery assets.
- * Media Director, Assistant Director, and Members do NOT receive publishing permission.
+ * Media Gallery Publishing Checker:
+ * The Media Department Head and Media Director (incl. Director Graphics) can publish to the
+ * internal gallery and the public website Gallery. Assistant Directors and Members cannot.
  */
 export function canPublishMediaGallery(user?: PortalUser | null): boolean {
   if (!user) return false;
   if (user.role === "super_admin") return true;
-  return user.role === "dept_media" && normalizeDesignation(user.designation) === "head";
+  return isMediaWebsitePublisher(user);
+}
+
+/** Head / Director of Media only (matches the backend's requireMediaPublisher gate; excludes Super Admin). */
+export function isMediaWebsitePublisher(user?: PortalUser | null): boolean {
+  if (!user) return false;
+  const role = user.activeRole || user.role;
+  const desig = normalizeDesignation(user.activeDesignation || user.designation);
+  return role === "dept_media" && ["head", "director", "director_graphics"].includes(desig || "");
 }
 
 /**

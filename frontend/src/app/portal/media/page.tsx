@@ -5,7 +5,9 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { fetchWithAuth, getSessionToken } from "@/lib/api";
-import { canPublishMediaGallery, normalizeDesignation, getDesignationDisplayName } from "@/lib/authorization";
+import { canPublishMediaGallery, isMediaWebsitePublisher, normalizeDesignation, getDesignationDisplayName } from "@/lib/authorization";
+import { usePortalUI, SectionHeader } from "@/components/portal/PortalUI";
+import { MediaRequestsQueue } from "@/components/portal/MediaHandoffs";
 import {
   Image as ImageIcon,
   CheckSquare,
@@ -34,6 +36,7 @@ import {
   Film,
   Camera,
   Layers,
+  Clapperboard,
   ShieldCheck,
   Lock,
   Download,
@@ -118,18 +121,15 @@ function MediaDashboardContent() {
   const router = useRouter();
   const { user, activeDepartment } = useAuth();
 
-  const tabParam = searchParams.get("tab") || "overview";
-  const [activeTab, setActiveTab] = useState(tabParam);
-
-  useEffect(() => {
-    if (tabParam && tabParam !== activeTab) {
-      setActiveTab(tabParam);
-    }
-  }, [tabParam, activeTab]);
+  const activeTab = searchParams.get("tab") || "overview";
+  const { notify, confirm } = usePortalUI();
+  const setActiveTab = useCallback(
+    (tab: string) => router.replace(tab === "overview" ? "/portal/media" : `/portal/media?tab=${tab}`, { scroll: false }),
+    [router]
+  );
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const [metrics, setMetrics] = useState<MediaMetrics | null>(null);
   const [members, setMembers] = useState<MediaMember[]>([]);
@@ -148,6 +148,7 @@ function MediaDashboardContent() {
   const [uploadCaption, setUploadCaption] = useState("");
   const [uploadFileType, setUploadFileType] = useState<"image" | "video" | "document" | "audio">("image");
   const [uploadTags, setUploadTags] = useState("");
+  const [uploadToWebsite, setUploadToWebsite] = useState(false);
 
   // Real File Upload & Cloudflare R2 State
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -221,6 +222,7 @@ function MediaDashboardContent() {
     (Array.isArray(user?.memberships) && user.memberships.some((m) => m.department === "Media"));
   const isAuthorized = isSuperAdmin || isMediaLead || isMediaMember;
   const isHeadPublisher = canPublishMediaGallery(user) || isSuperAdmin;
+  const isWebsitePublisher = isMediaWebsitePublisher(user);
   const canViewSharedMediaBank = Boolean(user && user.role !== "developer");
 
   // Default non-Media department recipients straight to the Media Bank gallery tab
@@ -228,7 +230,7 @@ function MediaDashboardContent() {
     if (user && !isAuthorized && activeTab !== "gallery") {
       setActiveTab("gallery");
     }
-  }, [user, isAuthorized, activeTab]);
+  }, [user, isAuthorized, activeTab, setActiveTab]);
 
   // 1. Fetch Department Data & Scoped Media Bank
   const fetchMediaData = useCallback(async () => {
@@ -250,7 +252,7 @@ function MediaDashboardContent() {
             setTasks(dData.tasks || []);
           }
         } else if (deptRes.status === 403) {
-          setError("Access Restricted: You are only authorized to view your own assigned department workspace.");
+          notify("Access Restricted: You are only authorized to view your own assigned department workspace.", "error");
         }
 
         // Fetch leaves
@@ -281,7 +283,7 @@ function MediaDashboardContent() {
         }
       }
     } catch {
-      setError("Unable to connect to the Media Department workspace service.");
+      notify("Unable to connect to the Media Department workspace service.", "error");
     } finally {
       setLoading(false);
     }
@@ -317,7 +319,7 @@ function MediaDashboardContent() {
       });
 
       if (res.ok) {
-        setActionSuccess("Media task created and dispatched successfully.");
+        notify("Media task created and dispatched successfully.");
         setShowCreateTaskModal(false);
         setNewTaskTitle("");
         setNewTaskDesc("");
@@ -326,10 +328,10 @@ function MediaDashboardContent() {
         await fetchMediaData();
       } else {
         const errData = await res.json();
-        setError(errData?.error || "Failed to create task.");
+        notify(errData?.error || "Failed to create task.", "error");
       }
     } catch {
-      setError("Failed to create task. Check network connection.");
+      notify("Failed to create task. Check network connection.", "error");
     } finally {
       setSubmittingTask(false);
     }
@@ -353,7 +355,7 @@ function MediaDashboardContent() {
       });
 
       if (res.ok) {
-        setActionSuccess(
+        notify(
           `Task deliverable has been ${reviewAction === "approve" ? "approved" : "returned for revision"}.`
         );
         setSelectedTaskForReview(null);
@@ -361,10 +363,10 @@ function MediaDashboardContent() {
         await fetchMediaData();
       } else {
         const errData = await res.json();
-        setError(errData?.error || "Failed to submit review.");
+        notify(errData?.error || "Failed to submit review.", "error");
       }
     } catch {
-      setError("Failed to review task deliverable.");
+      notify("Failed to review task deliverable.", "error");
     } finally {
       setSubmittingReview(false);
     }
@@ -433,6 +435,7 @@ function MediaDashboardContent() {
   // Reset upload modal fields
   const resetUploadModal = () => {
     setSelectedFile(null);
+    setUploadToWebsite(false);
     if (filePreviewUrl) {
       URL.revokeObjectURL(filePreviewUrl);
       setFilePreviewUrl(null);
@@ -618,6 +621,7 @@ function MediaDashboardContent() {
           size: selectedFile.size,
           tags: uploadTags.split(",").map((t) => t.trim()).filter(Boolean),
           publicationStatus: isHeadPublisher ? "published" : "pending_review",
+          publishToWebsite: isWebsitePublisher && uploadFileType === "image" && uploadToWebsite,
         }),
       });
 
@@ -628,8 +632,10 @@ function MediaDashboardContent() {
 
       setUploadProgress(100);
       setUploadPhase("complete");
-      setActionSuccess(
-        isHeadPublisher
+      notify(
+        isWebsitePublisher && uploadFileType === "image" && uploadToWebsite
+          ? `Uploaded and published to the website Gallery.`
+          : isHeadPublisher
           ? `Media deliverable successfully uploaded to ${providerLabel} and published to gallery.`
           : `Media deliverable successfully uploaded to ${providerLabel} and submitted for review.`
       );
@@ -653,9 +659,13 @@ function MediaDashboardContent() {
     const confirmText = permanent
       ? `Are you sure you want to permanently delete '${asset.title}'? This will remove the file from Google Drive and delete its database record.`
       : `Archive '${asset.title}'? This will remove it from active views and the public website Gallery.`;
-    if (!window.confirm(confirmText)) {
-      return;
-    }
+    const { confirmed } = await confirm({
+      title: permanent ? `Delete "${asset.title}"?` : `Archive "${asset.title}"?`,
+      message: confirmText,
+      confirmLabel: permanent ? "Delete permanently" : "Archive",
+      tone: "danger",
+    });
+    if (!confirmed) return;
 
     try {
       setDeletingAssetId(id);
@@ -664,7 +674,7 @@ function MediaDashboardContent() {
       });
 
       if (res.ok) {
-        setActionSuccess(
+        notify(
           permanent
             ? `Media asset '${asset.title}' was safely deleted from storage and database.`
             : `Media asset '${asset.title}' was archived and removed from public display.`
@@ -673,10 +683,10 @@ function MediaDashboardContent() {
         await fetchMediaData();
       } else {
         const errData = await res.json().catch(() => ({}));
-        setError(errData?.error || "Failed to delete media asset.");
+        notify(errData?.error || "Failed to delete media asset.", "error");
       }
     } catch {
-      setError("Network error while deleting media asset.");
+      notify("Network error while deleting media asset.", "error");
     } finally {
       setDeletingAssetId(null);
     }
@@ -697,14 +707,14 @@ function MediaDashboardContent() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.media) {
         setPreviewAsset(data.media);
-        setActionSuccess(data.message || `Updated department sharing for '${asset.title}'.`);
+        notify(data.message || `Updated department sharing for '${asset.title}'.`);
         if (action === "share") setShareTargetDept("");
         await fetchMediaData();
       } else {
-        setError(data?.error || "Failed to update department access.");
+        notify(data?.error || "Failed to update department access.", "error");
       }
     } catch {
-      setError("Network error while updating department sharing.");
+      notify("Network error while updating department sharing.", "error");
     } finally {
       setSharingBusy(false);
     }
@@ -729,13 +739,13 @@ function MediaDashboardContent() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.media) {
         setPreviewAsset(data.media);
-        setActionSuccess(data.message || "Website gallery status updated.");
+        notify(data.message || "Website gallery status updated.");
         await fetchMediaData();
       } else {
-        setError(data?.error || "Failed to update public website Gallery status.");
+        notify(data?.error || "Failed to update public website Gallery status.", "error");
       }
     } catch {
-      setError("Network error while updating public website Gallery.");
+      notify("Network error while updating public website Gallery.", "error");
     } finally {
       setPublishingBusy(false);
     }
@@ -754,13 +764,13 @@ function MediaDashboardContent() {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.media) {
         setPreviewAsset(data.media);
-        setActionSuccess(data.message || "Asset publication status updated.");
+        notify(data.message || "Asset publication status updated.");
         await fetchMediaData();
       } else {
-        setError(data?.error || "Failed to update internal publication status.");
+        notify(data?.error || "Failed to update internal publication status.", "error");
       }
     } catch {
-      setError("Network error while updating internal publication status.");
+      notify("Network error while updating internal publication status.", "error");
     } finally {
       setPublishingBusy(false);
     }
@@ -781,16 +791,16 @@ function MediaDashboardContent() {
       });
 
       if (res.ok) {
-        setActionSuccess(`Leave request has been ${deptLeaveAction === "approve" ? "approved" : "rejected"}.`);
+        notify(`Leave request has been ${deptLeaveAction === "approve" ? "approved" : "rejected"}.`);
         setSelectedDeptLeave(null);
         setDeptLeaveNotes("");
         await fetchMediaData();
       } else {
         const errData = await res.json();
-        setError(errData?.error || "Failed to process leave decision.");
+        notify(errData?.error || "Failed to process leave decision.", "error");
       }
     } catch {
-      setError("Failed to submit leave decision.");
+      notify("Failed to submit leave decision.", "error");
     } finally {
       setSubmittingLeave(false);
     }
@@ -800,7 +810,7 @@ function MediaDashboardContent() {
   const handleSubmitAssessment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!assessmentCandidateId) {
-      setError("Please select a candidate to evaluate.");
+      notify("Please select a candidate to evaluate.", "error");
       return;
     }
 
@@ -824,15 +834,15 @@ function MediaDashboardContent() {
       });
 
       if (res.ok) {
-        setActionSuccess("Confidential performance assessment recorded successfully.");
+        notify("Confidential performance assessment recorded successfully.");
         setAssessmentCandidateId("");
         setAssessmentFeedback("");
       } else {
         const errData = await res.json();
-        setError(errData?.error || "Failed to submit assessment.");
+        notify(errData?.error || "Failed to submit assessment.", "error");
       }
     } catch {
-      setError("Failed to submit assessment.");
+      notify("Failed to submit assessment.", "error");
     } finally {
       setSubmittingAssessment(false);
     }
@@ -877,6 +887,7 @@ function MediaDashboardContent() {
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Brand Header */}
+      {activeTab === "overview" && (
       <div className="portal-hero text-white p-6 sm:p-8 rounded-2xl relative overflow-hidden">
         <div className="absolute right-4 top-4 opacity-10 pointer-events-none select-none font-urdu text-8xl text-[#D7A84B]">
           میڈیا
@@ -908,7 +919,7 @@ function MediaDashboardContent() {
             <button
               onClick={() => {
                 fetchMediaData();
-                setActionSuccess("Refreshed Media workspace data.");
+                notify("Refreshed Media workspace data.");
               }}
               disabled={loading}
               className="px-3 py-2 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold rounded-xl border border-white/20 transition flex items-center gap-1.5"
@@ -953,6 +964,40 @@ function MediaDashboardContent() {
           </div>
         </div>
       </div>
+      )}
+
+      {activeTab !== "overview" && (
+        <SectionHeader
+          title={
+            ({
+              gallery: isAuthorized ? "Media Bank" : "Shared Media Bank",
+              handoffs: "Media Requests",
+              tasks: "Creative Tasks",
+              submissions: "Review Deliverables",
+              members: "Media Team",
+              leaves: "Department Leaves",
+              assessment: "Blind Assessment",
+            } as Record<string, string>)[activeTab] || "Media"
+          }
+          description={
+            activeTab === "handoffs"
+              ? "Work submitted by other departments that needs media production. Take it, send it back for a fix or re-record, or pass it to the department head."
+              : activeTab === "gallery" && isWebsitePublisher
+              ? "Upload pictures and publish them straight to the website Gallery."
+              : undefined
+          }
+          actions={
+            isAuthorized && activeTab === "gallery" ? (
+              <button
+                onClick={() => setShowUploadModal(true)}
+                className="px-3 py-2 bg-[#800F35] hover:bg-[#6A0C2B] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5"
+              >
+                <Upload className="w-3.5 h-3.5" /> Upload
+              </button>
+            ) : undefined
+          }
+        />
+      )}
 
       {/* Notifications */}
       {error && (
@@ -967,17 +1012,6 @@ function MediaDashboardContent() {
         </div>
       )}
 
-      {actionSuccess && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-3 text-emerald-800 text-xs sm:text-sm animate-in fade-in">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 flex-shrink-0" />
-          <div className="flex-1">
-            <p className="font-semibold">{actionSuccess}</p>
-          </div>
-          <button onClick={() => setActionSuccess(null)} className="text-emerald-400 hover:text-emerald-600">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
 
       {/* Navigation Tabs */}
       <div className="border-b border-gray-200 overflow-x-auto scrollbar-none">
@@ -987,6 +1021,7 @@ function MediaDashboardContent() {
             { id: "gallery", label: isAuthorized ? "Media Bank / Assets" : "Shared Media Bank", icon: ImageIcon, count: galleryAssets.length },
             ...(isAuthorized
               ? [
+                  { id: "handoffs", label: "Media Requests", icon: Clapperboard },
                   { id: "tasks", label: "Creative Tasks", icon: CheckSquare, count: metrics?.activeTasks },
                   { id: "submissions", label: "Review Deliverables", icon: ClipboardList, count: metrics?.awaitingReview },
                   { id: "members", label: "Media Team Roster", icon: Users, count: members.length || 5 },
@@ -1000,11 +1035,7 @@ function MediaDashboardContent() {
             return (
               <button
                 key={tab.id}
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  const newUrl = tab.id === "overview" ? "/portal/media" : `/portal/media?tab=${tab.id}`;
-                  window.history.replaceState(null, "", newUrl);
-                }}
+                onClick={() => setActiveTab(tab.id)}
                 className={`flex items-center gap-2 py-3 px-3.5 border-b-2 text-xs sm:text-sm font-semibold transition-all rounded-t-lg ${
                   isActive
                     ? "border-[#800F35] text-[#800F35] bg-brand-mint/20"
@@ -1032,6 +1063,8 @@ function MediaDashboardContent() {
           })}
         </nav>
       </div>
+
+      {activeTab === "handoffs" && isAuthorized && <MediaRequestsQueue currentUserId={user?.id} />}
 
       {/* ------------------------------------------------------------- */}
       {/* TAB 1: OVERVIEW */}
@@ -1754,6 +1787,24 @@ function MediaDashboardContent() {
                 </div>
               </div>
 
+              {isWebsitePublisher && uploadFileType === "image" && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={uploadToWebsite}
+                    onChange={(e) => setUploadToWebsite(e.target.checked)}
+                    disabled={uploadPhase === "uploading" || uploadPhase === "saving"}
+                    className="mt-0.5 accent-[#800F35]"
+                  />
+                  <span>
+                    <span className="block font-semibold text-emerald-900">Publish straight to the website Gallery</span>
+                    <span className="block text-2xs text-emerald-800 mt-0.5">
+                      The picture goes live on the public website as soon as the upload finishes. Only the Media Head and Director can do this.
+                    </span>
+                  </span>
+                </label>
+              )}
+
               <div>
                 <label className="block font-bold text-gray-700 mb-1">Caption / Summary</label>
                 <input
@@ -2089,7 +2140,7 @@ function MediaDashboardContent() {
                 )}
               </div>
 
-              {isHeadPublisher && previewAsset.fileType === "image" && (
+              {isWebsitePublisher && previewAsset.fileType === "image" && (
                 <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 flex-1">
                     <select

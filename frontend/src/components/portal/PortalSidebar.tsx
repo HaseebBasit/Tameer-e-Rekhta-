@@ -7,6 +7,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import { getDesignationDisplayName } from "@/lib/authorization";
+import { usePortalUI } from "@/components/portal/PortalUI";
 import {
   LayoutDashboard,
   Building2,
@@ -30,6 +31,7 @@ import {
   PiggyBank,
   Image as ImageIcon,
   Lock,
+  Clapperboard,
 } from "lucide-react";
 
 interface NavItem {
@@ -47,6 +49,7 @@ interface PortalSidebarProps {
 
 export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps) {
   const { user, logout } = useAuth();
+  const { confirm } = usePortalUI();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -81,6 +84,7 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
         { label: "HR Management", href: "/portal/hr", icon: Briefcase },
         { label: "Finance & Accounts", href: "/portal/finance", icon: DollarSign },
         { label: "Media Bank", href: "/portal/media", icon: ImageIcon },
+        { label: "Media Requests", href: "/portal/media?tab=handoffs", icon: Clapperboard },
         { label: "Confidential Grading", href: "/portal/super-admin?tab=assessments", icon: Award, confidential: true },
         { label: "System Audit Logs", href: "/portal/super-admin?tab=audit", icon: ScrollText },
         { label: "Public Website", href: "/", icon: ExternalLink, isExternal: true },
@@ -119,6 +123,9 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
       return [
         { label: isMedia ? "Media Overview" : "Department Overview", href: baseOverviewHref, icon: LayoutDashboard },
         { label: isMedia ? "Media Tasks" : "Task Management", href: `${baseOverviewHref}?tab=tasks`, icon: CheckSquare },
+        isMedia
+          ? { label: "Media Requests", href: "/portal/media?tab=handoffs", icon: Clapperboard }
+          : { label: "Media Handoffs", href: "/portal/department?tab=media", icon: Clapperboard },
         { label: "Team Members", href: `${baseOverviewHref}?tab=members`, icon: Users },
         { label: "Review Submissions", href: `${baseOverviewHref}?tab=submissions`, icon: ClipboardList },
         { label: "Department Leaves", href: `${baseOverviewHref}?tab=leaves`, icon: Calendar },
@@ -135,6 +142,7 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
       { label: "My Workspace", href: "/portal/member", icon: LayoutDashboard },
       { label: "Assigned Tasks", href: "/portal/member?tab=tasks", icon: CheckSquare },
       { label: "Leave Requests", href: "/portal/member?tab=leaves", icon: Calendar },
+      ...(isMediaMember ? [{ label: "Media Requests", href: "/portal/media?tab=handoffs", icon: Clapperboard }] : []),
       { label: "Media Bank", href: "/portal/media", icon: ImageIcon },
       { label: "Announcements", href: "/portal/member?tab=announcements", icon: Megaphone },
       { label: "Public Website", href: "/", icon: ExternalLink, isExternal: true },
@@ -170,9 +178,12 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
   const designationDisplay = getDesignationDisplayName(user.designation, user.role);
 
   const handleLogout = async () => {
-    if (confirm("Are you sure you want to end your portal session?")) {
-      await logout();
-    }
+    const { confirmed } = await confirm({
+      title: "Sign out?",
+      message: "You will need to sign in again to use the portal.",
+      confirmLabel: "Sign out",
+    });
+    if (confirmed) await logout();
   };
 
   const primaryItems = navItems.filter((i) => !i.isExternal);

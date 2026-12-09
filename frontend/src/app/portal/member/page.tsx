@@ -15,8 +15,11 @@ import {
   FolderOpen,
   Calendar,
   Plus,
+  Megaphone,
+  Clapperboard,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { usePortalUI, SectionHeader, EmptyState, readApi } from "@/components/portal/PortalUI";
 
 interface TaskSubmissionDetails {
   notes?: string;
@@ -42,6 +45,8 @@ interface MemberTask {
   dueDate?: string;
   submissionDetails?: TaskSubmissionDetails;
   reviewDetails?: TaskReviewDetails;
+  requiresMedia?: boolean;
+  mediaHandoff?: { status?: string | null; lastNote?: string; mediaAssignee?: { name?: string } };
 }
 
 interface MemberLeave {
@@ -62,20 +67,14 @@ interface MemberLeave {
 function MemberDashboardContent() {
   const searchParams = useSearchParams();
   const { user } = useAuth();
-  const activeTabParam = searchParams.get("tab") || "tasks";
-  const [activeTab, setActiveTab] = useState(activeTabParam);
-
-  useEffect(() => {
-    if (activeTabParam && activeTabParam !== activeTab) {
-      setActiveTab(activeTabParam);
-    }
-  }, [activeTabParam, activeTab]);
+  const activeTab = searchParams.get("tab") || "overview";
+  const { notify } = usePortalUI();
+  const [announcements, setAnnouncements] = useState<Array<{ _id?: string; title: string; message: string; senderName?: string; createdAt: string }>>([]);
 
   const [tasks, setTasks] = useState<MemberTask[]>([]);
   const [leaves, setLeaves] = useState<MemberLeave[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   // Submit Work Modal
   const [selectedTaskToSubmit, setSelectedTaskToSubmit] = useState<MemberTask | null>(null);
@@ -136,6 +135,14 @@ function MemberDashboardContent() {
     fetchMyLeaves();
   }, [fetchMyTasks, fetchMyLeaves]);
 
+  useEffect(() => {
+    if (activeTab !== "announcements") return;
+    fetchWithAuth("/announcements/my")
+      .then(readApi)
+      .then(({ ok, data }) => ok && setAnnouncements(data.announcements || []))
+      .catch(() => null);
+  }, [activeTab]);
+
   const handleStartTask = async (taskId: string) => {
     try {
       const res = await fetch(`${API_BASE}/tasks/${taskId}/status`, {
@@ -149,14 +156,14 @@ function MemberDashboardContent() {
       });
 
       if (res.ok) {
-        setActionSuccess("Task marked as 'In Progress'.");
+        notify("Task marked as 'In Progress'.");
         fetchMyTasks();
       } else {
         const data = await res.json();
-        alert(data.error || "Failed to start task.");
+        notify(data.error || "Failed to start task.", "error");
       }
     } catch {
-      alert("Error starting task.");
+      notify("Error starting task.", "error");
     }
   };
 
@@ -184,18 +191,23 @@ function MemberDashboardContent() {
       setSubmittingWork(false);
 
       if (res.ok) {
-        setActionSuccess("Work submitted successfully to Department Head for review!");
+        const submitData = await res.json().catch(() => ({}));
+        notify(
+          submitData?.forwardedToMedia
+            ? "Work submitted. It has gone to the Media team for production — you will hear back if anything needs fixing."
+            : "Work submitted to your Department Head for review."
+        );
         setSelectedTaskToSubmit(null);
         setSubmissionNotes("");
         setSubmissionLink("");
         fetchMyTasks();
       } else {
         const data = await res.json();
-        alert(data.error || "Failed to submit work.");
+        notify(data.error || "Failed to submit work.", "error");
       }
     } catch {
       setSubmittingWork(false);
-      alert("Network error while submitting work.");
+      notify("Network error while submitting work.", "error");
     }
   };
 
@@ -204,7 +216,7 @@ function MemberDashboardContent() {
     if (!leaveStartDate || !leaveEndDate || !leaveReason) return;
 
     if (new Date(leaveStartDate) > new Date(leaveEndDate)) {
-      alert("Start date must be before or equal to end date.");
+      notify("Start date must be before or equal to end date.", "error");
       return;
     }
 
@@ -228,7 +240,7 @@ function MemberDashboardContent() {
 
       setSubmittingLeave(false);
       if (res.ok) {
-        setActionSuccess("Leave request submitted successfully. Awaiting review.");
+        notify("Leave request submitted successfully. Awaiting review.");
         setShowRequestLeaveModal(false);
         setLeaveReason("");
         setLeaveStartDate("");
@@ -237,20 +249,22 @@ function MemberDashboardContent() {
         fetchMyLeaves();
       } else {
         const data = await res.json();
-        alert(data.error || "Failed to submit leave request.");
+        notify(data.error || "Failed to submit leave request.", "error");
       }
     } catch {
       setSubmittingLeave(false);
-      alert("Network error while submitting leave request.");
+      notify("Network error while submitting leave request.", "error");
     }
   };
 
   const inProgressCount = tasks.filter((t) => t.status === "in_progress").length;
-  const underReviewCount = tasks.filter((t) => ["submitted", "under_review", "review"].includes(t.status)).length;
+  const underReviewCount = tasks.filter((t) => ["submitted", "under_review", "review", "awaiting_final_approval"].includes(t.status)).length;
   const completedCount = tasks.filter((t) => ["approved", "completed"].includes(t.status)).length;
 
   return (
     <div className="space-y-8 max-w-5xl mx-auto pb-12">
+      {activeTab === "overview" ? (
+      <>
       {/* Executive Command Header */}
       <div className="portal-hero text-white rounded-2xl p-5 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-[#233550]">
         <div className="space-y-1">
@@ -291,23 +305,6 @@ function MemberDashboardContent() {
           </button>
         </div>
       </div>
-
-      {actionSuccess && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between shadow-xs">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-            <span className="font-semibold">{actionSuccess}</span>
-          </div>
-          <button onClick={() => setActionSuccess(null)} className="text-2xs underline text-emerald-700">Dismiss</button>
-        </div>
-      )}
-
-      {error && (
-        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2 shadow-xs">
-          <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
-          <span className="font-semibold">{error}</span>
-        </div>
-      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -370,43 +367,66 @@ function MemberDashboardContent() {
         </div>
       </div>
 
-      {/* Tab Navigation */}
-      <div className="border-b border-slate-200">
-        <nav className="flex space-x-6 text-xs font-semibold">
-          <button
-            onClick={() => {
-              setActiveTab("tasks");
-              window.history.replaceState(null, "", "/portal/member");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 transition-colors ${
-              activeTab === "tasks"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <CheckSquare className="w-3.5 h-3.5" />
-            Assigned Deliverables ({tasks.length})
-          </button>
+      </>
+      ) : (
+        <SectionHeader
+          eyebrow={`${user?.department || "My"} Department`}
+          title={({ tasks: "My Tasks", leaves: "Leave Requests", announcements: "Announcements" } as Record<string, string>)[activeTab] || "My Workspace"}
+          actions={
+            <>
+              <button
+                onClick={() => {
+                  fetchMyTasks();
+                  fetchMyLeaves();
+                }}
+                disabled={loading}
+                className="px-3 py-2 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium rounded-lg border border-zinc-200 flex items-center gap-1.5"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+              </button>
+              {activeTab === "leaves" && (
+                <button
+                  onClick={() => setShowRequestLeaveModal(true)}
+                  className="px-3 py-2 bg-[#800F35] hover:bg-[#6A0C2B] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Request leave
+                </button>
+              )}
+            </>
+          }
+        />
+      )}
 
-          <button
-            onClick={() => {
-              setActiveTab("leaves");
-              window.history.replaceState(null, "", "/portal/member?tab=leaves");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 transition-colors ${
-              activeTab === "leaves"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            Leave Requests ({leaves.length})
-          </button>
-        </nav>
-      </div>
+      {error && (
+        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2 shadow-xs">
+          <AlertCircle className="w-4 h-4 text-red-600 flex-shrink-0" />
+          <span className="font-semibold">{error}</span>
+        </div>
+      )}
+
+      {activeTab === "announcements" && (
+        <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
+          {announcements.length === 0 ? (
+            <EmptyState icon={Megaphone} title="No announcements yet." />
+          ) : (
+            <ul className="divide-y divide-zinc-100">
+              {announcements.map((a, i) => (
+                <li key={a._id || i} className="px-5 py-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-sm font-semibold text-zinc-900">{a.title}</h3>
+                    <span className="text-xs text-zinc-400 shrink-0">{new Date(a.createdAt).toLocaleDateString()}</span>
+                  </div>
+                  <p className="text-sm text-zinc-700 mt-1 whitespace-pre-wrap">{a.message}</p>
+                  {a.senderName && <p className="text-xs text-zinc-500 mt-1">— {a.senderName}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* TAB 1: ASSIGNED DELIVERABLES */}
-      {activeTab === "tasks" && (
+      {(activeTab === "overview" || activeTab === "tasks") && (
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
           <div className="p-5 border-b border-gray-100">
             <h2 className="text-base font-bold font-heading text-brand-pitch">My Deliverables</h2>
@@ -423,7 +443,7 @@ function MemberDashboardContent() {
                 const isAssigned = t.status === "assigned";
                 const isInProgress = t.status === "in_progress";
                 const isRevision = t.status === "revision_requested";
-                const isSubmitted = ["submitted", "under_review", "review"].includes(t.status);
+                const isSubmitted = ["submitted", "under_review", "review", "awaiting_final_approval"].includes(t.status);
                 const isApproved = ["approved", "completed"].includes(t.status);
 
                 return (
@@ -452,10 +472,25 @@ function MemberDashboardContent() {
                         <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 mt-2">
                           <span className="font-bold flex items-center gap-1 mb-1">
                             <RotateCcw className="w-3.5 h-3.5" />
-                            Department Head Revision Request:
+                            {t.mediaHandoff?.status === "returned_to_member" ? "Media team asked for a fix / re-record:" : "Department Head Revision Request:"}
                           </span>
                           <p>{t.reviewDetails.revisionNotes}</p>
                         </div>
+                      )}
+
+                      {["pending", "in_production"].includes(t.mediaHandoff?.status || "") && (
+                        <p className="text-2xs text-violet-800 bg-violet-50 border border-violet-200 rounded-lg px-2.5 py-1.5 mt-2 inline-flex items-center gap-1.5">
+                          <Clapperboard className="w-3 h-3" />
+                          {t.mediaHandoff?.status === "pending"
+                            ? "With the Media team — waiting to be picked up."
+                            : `Media is producing this${t.mediaHandoff?.mediaAssignee?.name ? ` (${t.mediaHandoff.mediaAssignee.name})` : ""}.`}
+                        </p>
+                      )}
+
+                      {t.requiresMedia && ["assigned", "in_progress"].includes(t.status) && (
+                        <p className="text-2xs text-zinc-500 mt-1 flex items-center gap-1">
+                          <Clapperboard className="w-3 h-3" /> Goes to the Media team when you submit.
+                        </p>
                       )}
 
                       {isApproved && t.reviewDetails?.feedback && (

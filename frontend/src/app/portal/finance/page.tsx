@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
+import { usePortalUI, SectionHeader } from "@/components/portal/PortalUI";
 import { API_BASE, fetchWithAuth } from "@/lib/api";
 import {
   DollarSign,
@@ -160,9 +161,13 @@ const DEPARTMENTS = [
 function FinancePortalContent() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
-  const activeTabParam = searchParams.get("tab") || "overview";
-
-  const [activeTab, setActiveTab] = useState<string>(activeTabParam);
+  const router = useRouter();
+  const { confirm: confirmDialog } = usePortalUI();
+  const activeTab = searchParams.get("tab") || "overview";
+  const setActiveTab = useCallback(
+    (tab: string) => router.push(tab === "overview" ? "/portal/finance" : `/portal/finance?tab=${tab}`, { scroll: false }),
+    [router]
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -243,12 +248,6 @@ function FinancePortalContent() {
     notes: "",
   });
 
-  // Sync tab with URL
-  useEffect(() => {
-    if (activeTabParam && activeTabParam !== activeTab) {
-      setActiveTab(activeTabParam);
-    }
-  }, [activeTabParam, activeTab]);
 
   const clearNotifications = () => {
     setError(null);
@@ -522,9 +521,12 @@ function FinancePortalContent() {
       setError(`Cannot disburse expense: status is '${expense.status}'. Only approved expenses can be disbursed.`);
       return;
     }
-    if (!confirm(`Mark expense ${expense.expenseId} (PKR ${expense.amount}) as disbursed / paid?`)) {
-      return;
-    }
+    const { confirmed } = await confirmDialog({
+      title: `Mark expense ${expense.expenseId} as paid?`,
+      message: `PKR ${expense.amount} will be recorded as disbursed. This cannot be undone from the portal.`,
+      confirmLabel: "Mark as paid",
+    });
+    if (!confirmed) return;
     clearNotifications();
     setActionLoading(true);
     try {
@@ -661,7 +663,32 @@ function FinancePortalContent() {
 
   return (
     <div className="space-y-6">
+      {activeTab !== "overview" && (
+        <SectionHeader
+          eyebrow="Finance & Accounts"
+          title={({ income: "Income & Donations", expenses: "Expense Claims", budgets: "Department Budgets", reports: "Reports & Exports" } as Record<string, string>)[activeTab] || "Finance"}
+          actions={
+            <>
+              <button onClick={loadAll} disabled={loading} className="px-3 py-2 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium rounded-lg border border-zinc-200 flex items-center gap-1.5">
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
+              </button>
+              {activeTab === "income" && (
+                <button onClick={() => setShowIncomeModal(true)} className="px-3 py-2 bg-[#800F35] hover:bg-[#6A0C2B] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5">
+                  <Plus className="w-3.5 h-3.5" /> Record income
+                </button>
+              )}
+              {activeTab === "expenses" && (
+                <button onClick={() => setShowExpenseModal(true)} className="px-3 py-2 bg-[#800F35] hover:bg-[#6A0C2B] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5">
+                  <Plus className="w-3.5 h-3.5" /> Submit expense
+                </button>
+              )}
+            </>
+          }
+        />
+      )}
+
       {/* Treasury Header */}
+      {activeTab === "overview" && (
       <div className="portal-hero text-white rounded-2xl p-5 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-[#233550]">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
@@ -705,6 +732,7 @@ function FinancePortalContent() {
           </button>
         </div>
       </div>
+      )}
 
       {/* Notifications */}
       {error && (
@@ -731,7 +759,8 @@ function FinancePortalContent() {
         </div>
       )}
 
-      {/* Navigation Tabs */}
+      {/* Navigation Tabs (overview only; sections are opened from the sidebar) */}
+      {activeTab === "overview" && (
       <div className="border-b border-slate-200">
         <nav className="flex space-x-2 sm:space-x-4 overflow-x-auto pb-1 text-xs font-semibold">
           {[
@@ -760,6 +789,7 @@ function FinancePortalContent() {
           })}
         </nav>
       </div>
+      )}
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === "overview" && (

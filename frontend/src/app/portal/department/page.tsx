@@ -20,8 +20,12 @@ import {
   ExternalLink,
   ShieldAlert,
   Calendar,
+  Megaphone,
+  Clapperboard,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { usePortalUI, SectionHeader, EmptyState, readApi } from "@/components/portal/PortalUI";
+import { DepartmentMediaBoard, type HandoffTask } from "@/components/portal/MediaHandoffs";
 
 interface DepartmentMetrics {
   memberCount: number;
@@ -58,6 +62,10 @@ interface TaskItem {
   assignedTo?: string;
   assignedMemberName?: string;
   dueDate?: string;
+  originalDepartment?: string;
+  requiresMedia?: boolean;
+  submissions?: HandoffTask["submissions"];
+  mediaHandoff?: HandoffTask["mediaHandoff"];
   submissionDetails?: TaskSubmissionDetails;
   reviewDetails?: {
     feedback?: string;
@@ -68,18 +76,12 @@ interface TaskItem {
 function DepartmentDashboardContent() {
   const searchParams = useSearchParams();
   const { user, activeDepartment } = useAuth();
-  const activeTabParam = searchParams.get("tab") || "overview";
-  const [activeTab, setActiveTab] = useState(activeTabParam);
-
-  useEffect(() => {
-    if (activeTabParam && activeTabParam !== activeTab) {
-      setActiveTab(activeTabParam);
-    }
-  }, [activeTabParam, activeTab]);
+  const activeTab = searchParams.get("tab") || "overview";
+  const { notify } = usePortalUI();
+  const [announcements, setAnnouncements] = useState<Array<{ _id?: string; title: string; message: string; senderName?: string; createdAt: string }>>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const [metrics, setMetrics] = useState<DepartmentMetrics | null>(null);
   const [members, setMembers] = useState<DeptMember[]>([]);
@@ -92,6 +94,7 @@ function DepartmentDashboardContent() {
   const [newTaskPriority, setNewTaskPriority] = useState("medium");
   const [newTaskAssignedTo, setNewTaskAssignedTo] = useState("");
   const [newTaskDueDate, setNewTaskDueDate] = useState("");
+  const [newTaskNeedsMedia, setNewTaskNeedsMedia] = useState(false);
 
   // Review Task Modal
   const [selectedTaskForReview, setSelectedTaskForReview] = useState<TaskItem | null>(null);
@@ -145,6 +148,14 @@ function DepartmentDashboardContent() {
     }
   }, [departmentName]);
 
+  useEffect(() => {
+    if (activeTab !== "announcements") return;
+    fetchWithAuth("/announcements/my")
+      .then(readApi)
+      .then(({ ok, data }) => ok && setAnnouncements(data.announcements || []))
+      .catch(() => null);
+  }, [activeTab]);
+
   const fetchDeptLeaves = useCallback(async () => {
     try {
       const res = await fetchWithAuth("/hr/leaves/department");
@@ -176,16 +187,16 @@ function DepartmentDashboardContent() {
         body: JSON.stringify({ action: deptLeaveAction, notes: deptLeaveNotes }),
       });
       if (res.ok) {
-        setActionSuccess(`Leave request has been ${deptLeaveAction === "approve" ? "approved" : "rejected"}.`);
+        notify(`Leave request has been ${deptLeaveAction === "approve" ? "approved" : "rejected"}.`);
         setSelectedDeptLeave(null);
         setDeptLeaveNotes("");
         fetchDeptLeaves();
       } else {
         const data = await res.json();
-        alert(data.error || "Failed to review leave request.");
+        notify(data.error || "Failed to review leave request.", "error");
       }
     } catch {
-      alert("Error reviewing leave request.");
+      notify("Error reviewing leave request.", "error");
     }
   };
 
@@ -210,23 +221,24 @@ function DepartmentDashboardContent() {
           assignedMemberName: assignedMember?.name,
           assignedMemberEmail: assignedMember?.email,
           dueDate: newTaskDueDate || undefined,
+          requiresMedia: newTaskNeedsMedia,
         }),
       });
 
       const data = await res.json();
       if (res.ok && data.success) {
         setShowCreateTaskModal(false);
-        setActionSuccess(`Task '${newTaskTitle}' successfully created and assigned.`);
+        notify(`Task '${newTaskTitle}' successfully created and assigned.`);
         setNewTaskTitle("");
         setNewTaskDesc("");
         setNewTaskAssignedTo("");
+        setNewTaskNeedsMedia(false);
         fetchDepartmentData();
-        setTimeout(() => setActionSuccess(null), 4000);
       } else {
-        alert(data.error || "Failed to create task.");
+        notify(data.error || "Failed to create task.", "error");
       }
     } catch {
-      alert("Network error while creating task.");
+      notify("Network error while creating task.", "error");
     }
   };
 
@@ -254,14 +266,13 @@ function DepartmentDashboardContent() {
       if (res.ok && data.success) {
         setSelectedTaskForReview(null);
         setReviewFeedback("");
-        setActionSuccess(`Task review completed: ${reviewAction === "approve" ? "Approved" : "Revision Requested"}.`);
+        notify(`Task review completed: ${reviewAction === "approve" ? "Approved" : "Revision Requested"}.`);
         fetchDepartmentData();
-        setTimeout(() => setActionSuccess(null), 4000);
       } else {
-        alert(data.error || "Failed to process task review.");
+        notify(data.error || "Failed to process task review.", "error");
       }
     } catch {
-      alert("Network error while submitting task review.");
+      notify("Network error while submitting task review.", "error");
     }
   };
 
@@ -269,7 +280,7 @@ function DepartmentDashboardContent() {
   const handleSubmitAssessment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!assessmentCandidateId) {
-      alert("Please select a department member to evaluate.");
+      notify("Please select a department member to evaluate.", "error");
       return;
     }
 
@@ -302,16 +313,15 @@ function DepartmentDashboardContent() {
       setSubmittingAssessment(false);
 
       if (res.ok && data.success) {
-        setActionSuccess("Blind evaluation submitted and recorded in confidential archive. Scores remain confidential to Super Admin.");
+        notify("Blind evaluation submitted and recorded in confidential archive. Scores remain confidential to Super Admin.");
         setAssessmentCandidateId("");
         setAssessmentFeedback("");
-        setTimeout(() => setActionSuccess(null), 5000);
       } else {
-        alert(data.error || "Failed to submit assessment.");
+        notify(data.error || "Failed to submit assessment.", "error");
       }
     } catch {
       setSubmittingAssessment(false);
-      alert("Network error while submitting assessment.");
+      notify("Network error while submitting assessment.", "error");
     }
   };
 
@@ -327,10 +337,13 @@ function DepartmentDashboardContent() {
     );
   }
 
-  const submissionsToReview = tasks.filter((t) => ["submitted", "under_review", "review"].includes(t.status));
+  const submissionsToReview = tasks.filter((t) => ["submitted", "under_review", "review", "awaiting_final_approval"].includes(t.status));
+  const isMediaDepartment = departmentName === "Media";
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
+      {activeTab === "overview" ? (
+      <>
       {/* Executive Command Header */}
       <div className="portal-hero text-white rounded-2xl p-5 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-[#233550]">
         <div className="space-y-1">
@@ -368,13 +381,6 @@ function DepartmentDashboardContent() {
           </button>
         </div>
       </div>
-
-      {actionSuccess && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 shadow-xs">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-          <span className="font-semibold">{actionSuccess}</span>
-        </div>
-      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -443,88 +449,78 @@ function DepartmentDashboardContent() {
         </div>
       </div>
 
-      {/* Tab Navigation */}
-      <div className="border-b border-slate-200">
-        <nav className="flex space-x-6 overflow-x-auto pb-1 text-xs font-semibold">
-          <button
-            onClick={() => {
-              setActiveTab("overview");
-              window.history.replaceState(null, "", "/portal/department");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "overview"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <CheckSquare className="w-3.5 h-3.5" />
-            Task Management ({tasks.length})
-          </button>
+      </>
+      ) : (
+        <SectionHeader
+          eyebrow={`${departmentName} Department`}
+          title={
+            ({
+              tasks: "Task Management",
+              submissions: "Review Submissions",
+              members: "Team Members",
+              assessment: "Blind Assessment",
+              leaves: "Department Leaves",
+              media: "Media Handoffs",
+              announcements: "Announcements",
+            } as Record<string, string>)[activeTab] || departmentName
+          }
+          description={
+            activeTab === "media"
+              ? "Send submitted work to the Media team and track what comes back."
+              : activeTab === "submissions"
+              ? "Submitted work and media-finished tasks waiting for your approval."
+              : undefined
+          }
+          actions={
+            <>
+              <button
+                onClick={fetchDepartmentData}
+                disabled={loading}
+                className="px-3 py-2 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium rounded-lg border border-zinc-200 flex items-center gap-1.5"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                Refresh
+              </button>
+              {(activeTab === "tasks" || activeTab === "media") && (
+                <button
+                  onClick={() => setShowCreateTaskModal(true)}
+                  className="px-3 py-2 bg-[#800F35] hover:bg-[#6A0C2B] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Assign task
+                </button>
+              )}
+            </>
+          }
+        />
+      )}
 
-          <button
-            onClick={() => {
-              setActiveTab("submissions");
-              window.history.replaceState(null, "", "/portal/department?tab=submissions");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "submissions"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <ClipboardList className="w-3.5 h-3.5" />
-            Review Submissions ({submissionsToReview.length})
-          </button>
+      {activeTab === "media" && (
+        <DepartmentMediaBoard tasks={tasks as HandoffTask[]} canForward={!isMediaDepartment} onChanged={fetchDepartmentData} />
+      )}
 
-          <button
-            onClick={() => {
-              setActiveTab("members");
-              window.history.replaceState(null, "", "/portal/department?tab=members");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "members"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            Team Members ({members.length})
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab("assessment");
-              window.history.replaceState(null, "", "/portal/department?tab=assessment");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "assessment"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            Blind Member Assessment
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab("leaves");
-              window.history.replaceState(null, "", "/portal/department?tab=leaves");
-            }}
-            className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-              activeTab === "leaves"
-                ? "border-[#800F35] text-[#800F35]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <Calendar className="w-3.5 h-3.5" />
-            Department Leaves ({deptLeaves.length})
-          </button>
-        </nav>
-      </div>
+      {activeTab === "announcements" && (
+        <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
+          {announcements.length === 0 ? (
+            <EmptyState icon={Megaphone} title="No announcements yet." />
+          ) : (
+            <ul className="divide-y divide-zinc-100">
+              {announcements.map((a, i) => (
+                <li key={a._id || i} className="px-5 py-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <h3 className="text-sm font-semibold text-zinc-900">{a.title}</h3>
+                    <span className="text-xs text-zinc-400 shrink-0">{new Date(a.createdAt).toLocaleDateString()}</span>
+                  </div>
+                  <p className="text-sm text-zinc-700 mt-1 whitespace-pre-wrap">{a.message}</p>
+                  {a.senderName && <p className="text-xs text-zinc-500 mt-1">— {a.senderName}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* TAB 1: TASK MANAGEMENT */}
-      {activeTab === "overview" && (
+      {(activeTab === "overview" || activeTab === "tasks") && (
         <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
           <div className="p-5 border-b border-gray-100 flex items-center justify-between">
             <h2 className="text-base font-bold font-heading text-brand-pitch">Department Tasks</h2>
@@ -1089,6 +1085,25 @@ function DepartmentDashboardContent() {
                   </input>
                 </div>
               </div>
+
+              {!isMediaDepartment && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl border border-zinc-200 bg-zinc-50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newTaskNeedsMedia}
+                    onChange={(e) => setNewTaskNeedsMedia(e.target.checked)}
+                    className="mt-0.5 accent-[#800F35]"
+                  />
+                  <span>
+                    <span className="flex items-center gap-1.5 font-semibold text-zinc-900">
+                      <Clapperboard className="w-3.5 h-3.5" /> Needs media production
+                    </span>
+                    <span className="block text-2xs text-zinc-500 mt-0.5">
+                      When the member submits, the work goes straight to the Media team. They can send it back for a fix or re-record, and you will be informed.
+                    </span>
+                  </span>
+                </label>
+              )}
 
               <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-gray-100">
                 <button

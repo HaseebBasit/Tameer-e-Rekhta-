@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { API_BASE } from "@/lib/api";
+import { API_BASE, fetchWithAuth } from "@/lib/api";
+import { usePortalUI, SectionHeader, SidePanel, readApi } from "@/components/portal/PortalUI";
 import {
   Users,
   Briefcase,
@@ -92,12 +93,27 @@ interface ApplicationItem {
   status: string;
   submissionId?: string;
   reviewNotes?: string;
+  assignedHR?: {
+    id?: string;
+    name?: string;
+    email?: string;
+    assignedAt?: string;
+    assignedByName?: string;
+    note?: string;
+  };
   interviewDetails?: {
     scheduledAt?: string;
+    durationMinutes?: number;
     interviewers?: string[];
+    interviewerName?: string;
     mode?: string;
     meetingLink?: string;
     notes?: string;
+    inviteSentAt?: string;
+    inviteSentCount?: number;
+    recommendation?: string;
+    feedback?: string;
+    rating?: number;
   };
   onboardingDetails?: {
     onboardedAt?: string;
@@ -178,21 +194,33 @@ interface AccountItem {
   createdAt: string;
 }
 
+const PIPELINE_STEPS: Array<{ id: string; label: string; match: (s: string) => boolean }> = [
+  { id: "new", label: "New", match: (s) => ["submitted", "pending"].includes(s) },
+  { id: "under_review", label: "In review", match: (s) => s === "under_review" },
+  { id: "shortlisted", label: "Shortlisted", match: (s) => s === "shortlisted" },
+  { id: "interview_scheduled", label: "Interview set", match: (s) => s === "interview_scheduled" },
+  { id: "interview_completed", label: "Interviewed", match: (s) => s === "interview_completed" },
+  { id: "decided", label: "Decision", match: (s) => ["selected", "rejected", "not_selected"].includes(s) },
+];
+
+const HR_SECTION_TITLES: Record<string, { title: string; description?: string }> = {
+  accounts: { title: "Account Provisioning", description: "Create portal accounts and manage activation links." },
+  recruitment: { title: "Candidate Pipeline", description: "Assign candidates to HR members, schedule interviews and email invitations." },
+  campaigns: { title: "Campaigns & Openings", description: "Recruitment drives and open positions." },
+  employees: { title: "Staff Directory", description: "Everyone with a portal account." },
+  leaves: { title: "Leave Management", description: "Review leave requests routed to HR." },
+  export: { title: "Export HR Data", description: "Download applications and leave records." },
+  announcements: { title: "Announcements", description: "Official department-wide announcements." },
+};
+
 function HRDashboardContent() {
   const searchParams = useSearchParams();
   const { user } = useAuth();
-  const activeTabParam = searchParams.get("tab") || "overview";
-  const [activeTab, setActiveTab] = useState(activeTabParam);
-
-  useEffect(() => {
-    if (activeTabParam && activeTabParam !== activeTab) {
-      setActiveTab(activeTabParam);
-    }
-  }, [activeTabParam, activeTab]);
+  const activeTab = searchParams.get("tab") || "overview";
+  const { notify, confirm } = usePortalUI();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const [metrics, setMetrics] = useState<HRMetrics | null>(null);
   const [deptDistribution, setDeptDistribution] = useState<{ name: string; count: number }[]>([]);
@@ -301,6 +329,143 @@ function HRDashboardContent() {
   const [leaveAction, setLeaveAction] = useState<"approve" | "reject">("approve");
   const [leaveReviewNotes, setLeaveReviewNotes] = useState("");
 
+  // Recruitment pipeline: assignment + interview scheduling
+  const [pipelineStage, setPipelineStage] = useState<string>("all");
+  const [mineOnly, setMineOnly] = useState(false);
+  const [hrAssignId, setHrAssignId] = useState("");
+  const [schedDate, setSchedDate] = useState("");
+  const [schedDuration, setSchedDuration] = useState(30);
+  const [schedMode, setSchedMode] = useState("Online");
+  const [schedLink, setSchedLink] = useState("");
+  const [schedNotes, setSchedNotes] = useState("");
+  const [hrBusy, setHrBusy] = useState<string | null>(null);
+
+  const toLocalInput = (iso?: string) => {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
+  // Reset the panel forms whenever a different candidate is opened
+  const selectedAppKey = selectedApp ? selectedApp._id || selectedApp.id : null;
+  useEffect(() => {
+    if (!selectedApp) return;
+    setHrAssignId(selectedApp.assignedHR?.id || "");
+    setSchedDate(toLocalInput(selectedApp.interviewDetails?.scheduledAt));
+    setSchedDuration(selectedApp.interviewDetails?.durationMinutes || 30);
+    setSchedMode(selectedApp.interviewDetails?.mode || "Online");
+    setSchedLink(selectedApp.interviewDetails?.meetingLink || "");
+    setSchedNotes(selectedApp.interviewDetails?.notes || "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedAppKey]);
+
+  // Deep link from notifications: /portal/hr?tab=recruitment&appId=...
+  const deepLinkAppId = searchParams.get("appId");
+  useEffect(() => {
+    if (!deepLinkAppId || applications.length === 0) return;
+    const match = applications.find((a) => (a._id || a.id) === deepLinkAppId);
+    if (match) setSelectedApp(match);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLinkAppId, applications.length]);
+
+  const replaceApplication = (updated: ApplicationItem | undefined) => {
+    if (!updated) return;
+    const key = updated._id || updated.id;
+    setApplications((prev) => prev.map((a) => ((a._id || a.id) === key ? { ...a, ...updated } : a)));
+    setSelectedApp((prev) => (prev && (prev._id || prev.id) === key ? { ...prev, ...updated } : prev));
+  };
+
+  const handleAssignHR = async (appId: string) => {
+    const member = employees.find((e) => (e._id || e.id) === hrAssignId);
+    if (!member) return;
+    const { confirmed, note } = await confirm({
+      title: `Assign this candidate to ${member.name}?`,
+      message: "They will be notified and can then schedule the interview and email the invitation.",
+      confirmLabel: "Assign",
+      withNote: { label: "Instructions for them (optional)", placeholder: "e.g. Focus on writing samples" },
+    });
+    if (!confirmed) return;
+    setHrBusy("assign");
+    try {
+      const { ok, data, error } = await readApi(
+        await fetchWithAuth(`/hr/applications/${appId}/assign-hr`, {
+          method: "POST",
+          body: JSON.stringify({ hrUserId: hrAssignId, note }),
+        })
+      );
+      if (!ok) return notify(error, "error");
+      replaceApplication(data.application);
+      notify(data.message || "Candidate assigned.");
+    } catch {
+      notify("Network error while assigning.", "error");
+    } finally {
+      setHrBusy(null);
+    }
+  };
+
+  const handleSaveInterview = async (appId: string, sendInvite: boolean) => {
+    if (!schedDate) return notify("Pick the interview date and time first.", "error");
+    if (new Date(schedDate).getTime() < Date.now() - 60_000) return notify("The interview time is in the past.", "error");
+    if (schedMode === "Online" && !/^https:\/\/\S+$/i.test(schedLink.trim()))
+      return notify("Paste the full Google Meet link (https://meet.google.com/…).", "error");
+    if (sendInvite && selectedApp) {
+      const { confirmed } = await confirm({
+        title: `Email the invitation to ${selectedApp.fullName}?`,
+        message: (
+          <>
+            An invitation with the date, time{schedMode === "Online" ? " and Google Meet link" : ""} will be sent to{" "}
+            <strong>{selectedApp.email}</strong>.
+          </>
+        ),
+        confirmLabel: "Send invitation",
+      });
+      if (!confirmed) return;
+    }
+    setHrBusy("schedule");
+    try {
+      const { ok, data, error } = await readApi(
+        await fetchWithAuth(`/hr/applications/${appId}/interview`, {
+          method: "POST",
+          body: JSON.stringify({
+            scheduledAt: new Date(schedDate).toISOString(),
+            durationMinutes: schedDuration,
+            mode: schedMode,
+            meetingLink: schedMode === "Online" ? schedLink.trim() : "",
+            notes: schedNotes,
+            sendInvite,
+          }),
+        })
+      );
+      if (!ok) return notify(error, "error");
+      replaceApplication(data.application);
+      if (sendInvite && !data.emailSent) {
+        notify(`Interview saved, but the email was not sent: ${data.emailError || "email is not configured"}.`, "error");
+      } else {
+        notify(data.message || "Interview saved.");
+      }
+    } catch {
+      notify("Network error while scheduling.", "error");
+    } finally {
+      setHrBusy(null);
+    }
+  };
+
+  const handleResendInvite = async (appId: string) => {
+    setHrBusy("invite");
+    try {
+      const { ok, data, error } = await readApi(await fetchWithAuth(`/hr/applications/${appId}/send-invite`, { method: "POST", body: "{}" }));
+      if (data?.application) replaceApplication(data.application);
+      if (!ok) return notify(error, "error");
+      notify(data.message || "Invitation sent.");
+    } catch {
+      notify("Network error while sending.", "error");
+    } finally {
+      setHrBusy(null);
+    }
+  };
+
   const fetchHRData = useCallback(async () => {
     if (!user) return;
     try {
@@ -371,7 +536,7 @@ function HRDashboardContent() {
         if (data.success) setAccounts(data.accounts || []);
       }
     } catch {
-      setError("Unable to connect to the HR Management service.");
+      notify("Unable to connect to the HR Management service.", "error");
     } finally {
       setLoading(false);
     }
@@ -419,16 +584,16 @@ function HRDashboardContent() {
           designation: newAccDesignation,
           status: "Pending Activation",
         });
-        setActionSuccess(`Account provisioned successfully for ${newAccName}! Copy the activation link below.`);
+        notify(`Account provisioned successfully for ${newAccName}! Copy the activation link below.`);
         setNewAccName("");
         setNewAccEmail("");
         setNewAccPhone("");
         fetchHRData();
       } else {
-        setError(data.error || "Failed to create account.");
+        notify(data.error || "Failed to create account.", "error");
       }
     } catch {
-      setError("Network error while creating account.");
+      notify("Network error while creating account.", "error");
     } finally {
       setCreatingAccount(false);
     }
@@ -458,13 +623,13 @@ function HRDashboardContent() {
           designation: emp?.designation || "Staff",
           status: "Pending Activation",
         });
-        setActionSuccess(`New activation link generated for ${accountName} (valid for 7 days).`);
+        notify(`New activation link generated for ${accountName} (valid for 7 days).`);
         fetchHRData();
       } else {
-        setError(data.error || "Failed to regenerate activation link.");
+        notify(data.error || "Failed to regenerate activation link.", "error");
       }
     } catch {
-      setError("Network error while regenerating activation link.");
+      notify("Network error while regenerating activation link.", "error");
     }
   };
 
@@ -498,7 +663,7 @@ function HRDashboardContent() {
         }),
       });
       if (res.ok) {
-        setActionSuccess("Recruitment campaign created successfully.");
+        notify("Recruitment campaign created successfully.");
         setShowCreateCampaignModal(false);
         setNewCampaignTitle("");
         setNewCampaignDesc("");
@@ -506,10 +671,10 @@ function HRDashboardContent() {
         fetchHRData();
       } else {
         const data = await res.json();
-        setError(data.error || "Failed to create campaign.");
+        notify(data.error || "Failed to create campaign.", "error");
       }
     } catch {
-      setError("Error creating campaign.");
+      notify("Error creating campaign.", "error");
     }
   };
 
@@ -526,17 +691,17 @@ function HRDashboardContent() {
         body: JSON.stringify({ status, notes: notes || `Moved to ${status}` }),
       });
       if (res.ok) {
-        setActionSuccess(`Application status changed to ${status}.`);
+        notify(`Application status changed to ${status}.`);
         if (selectedApp && (selectedApp._id === appId || selectedApp.id === appId)) {
           setSelectedApp((prev) => (prev ? { ...prev, status } : null));
         }
         fetchHRData();
       } else {
         const data = await res.json();
-        setError(data.error || "Failed to update status.");
+        notify(data.error || "Failed to update status.", "error");
       }
     } catch {
-      setError("Error updating status.");
+      notify("Error updating status.", "error");
     }
   };
 
@@ -562,15 +727,15 @@ function HRDashboardContent() {
         }),
       });
       if (res.ok) {
-        setActionSuccess("Interview scheduled successfully.");
+        notify("Interview scheduled successfully.");
         setShowInterviewModal(false);
         fetchHRData();
       } else {
         const data = await res.json();
-        setError(data.error || "Failed to schedule interview.");
+        notify(data.error || "Failed to schedule interview.", "error");
       }
     } catch {
-      setError("Error scheduling interview.");
+      notify("Error scheduling interview.", "error");
     }
   };
 
@@ -595,14 +760,14 @@ function HRDashboardContent() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setActionSuccess(`Candidate ${selectedApp.fullName} successfully onboarded!`);
+        notify(`Candidate ${selectedApp.fullName} successfully onboarded!`);
         setOnboardActivationLink(data.activationUrl || `/portal/activate?token=${data.activationToken}`);
         fetchHRData();
       } else {
-        setError(data.error || "Failed to onboard candidate.");
+        notify(data.error || "Failed to onboard candidate.", "error");
       }
     } catch {
-      setError("Error onboarding candidate.");
+      notify("Error onboarding candidate.", "error");
     }
   };
 
@@ -625,16 +790,16 @@ function HRDashboardContent() {
         }),
       });
       if (res.ok) {
-        setActionSuccess(`Leave request has been ${leaveAction === "approve" ? "approved" : "rejected"}.`);
+        notify(`Leave request has been ${leaveAction === "approve" ? "approved" : "rejected"}.`);
         setSelectedLeave(null);
         setLeaveReviewNotes("");
         fetchHRData();
       } else {
         const data = await res.json();
-        setError(data.error || "Failed to process leave review.");
+        notify(data.error || "Failed to process leave review.", "error");
       }
     } catch {
-      setError("Error processing leave review.");
+      notify("Error processing leave review.", "error");
     }
   };
 
@@ -661,15 +826,15 @@ function HRDashboardContent() {
         }),
       });
       if (res.ok) {
-        setActionSuccess(`Interviewer assigned for ${selectedApp.fullName}.`);
+        notify(`Interviewer assigned for ${selectedApp.fullName}.`);
         setShowAssignModal(false);
         fetchHRData();
       } else {
         const data = await res.json();
-        setError(data.error || "Failed to assign interviewer.");
+        notify(data.error || "Failed to assign interviewer.", "error");
       }
     } catch {
-      setError("Error assigning interviewer.");
+      notify("Error assigning interviewer.", "error");
     }
   };
 
@@ -693,15 +858,15 @@ function HRDashboardContent() {
         }),
       });
       if (res.ok) {
-        setActionSuccess("Interview feedback and recommendation recorded.");
+        notify("Interview feedback and recommendation recorded.");
         setShowFeedbackModal(false);
         fetchHRData();
       } else {
         const data = await res.json();
-        setError(data.error || "Failed to submit interview feedback.");
+        notify(data.error || "Failed to submit interview feedback.", "error");
       }
     } catch {
-      setError("Error submitting interview feedback.");
+      notify("Error submitting interview feedback.", "error");
     }
   };
 
@@ -724,15 +889,15 @@ function HRDashboardContent() {
         }),
       });
       if (res.ok) {
-        setActionSuccess(`Candidate final decision recorded as '${decisionValue}'.`);
+        notify(`Candidate final decision recorded as '${decisionValue}'.`);
         setShowDecisionModal(false);
         fetchHRData();
       } else {
         const data = await res.json();
-        setError(data.error || "Failed to record decision.");
+        notify(data.error || "Failed to record decision.", "error");
       }
     } catch {
-      setError("Error recording decision.");
+      notify("Error recording decision.", "error");
     }
   };
 
@@ -757,15 +922,15 @@ function HRDashboardContent() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        setActionSuccess(`Announcement dispatched to ${announcementDept} successfully.`);
+        notify(`Announcement dispatched to ${announcementDept} successfully.`);
         setAnnouncementTitle("");
         setAnnouncementMsg("");
         fetchHRData();
       } else {
-        setError(data.error || "Failed to dispatch announcement.");
+        notify(data.error || "Failed to dispatch announcement.", "error");
       }
     } catch {
-      setError("Error dispatching announcement.");
+      notify("Error dispatching announcement.", "error");
     } finally {
       setSendingAnnouncement(false);
     }
@@ -798,7 +963,7 @@ function HRDashboardContent() {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error || "Export failed.");
+        notify(data.error || "Export failed.", "error");
         setIsExporting(false);
         return;
       }
@@ -812,17 +977,26 @@ function HRDashboardContent() {
       a.click();
       a.remove();
       window.URL.revokeObjectURL(downloadUrl);
-      setActionSuccess(`Successfully exported ${type} in ${exportFormat.toUpperCase()} format.`);
+      notify(`Successfully exported ${type} in ${exportFormat.toUpperCase()} format.`);
     } catch {
-      setError("Error downloading export file.");
+      notify("Error downloading export file.", "error");
     } finally {
       setIsExporting(false);
     }
   };
 
   // Filtered applications
+  const stageCounts: Record<string, number> = { all: applications.length };
+  PIPELINE_STEPS.forEach((st) => {
+    stageCounts[st.id] = applications.filter((a) => st.match(a.status)).length;
+  });
+  const myAssignedCount = applications.filter((a) => user && a.assignedHR?.id === user.id).length;
   const filteredApplications = applications.filter((app) => {
-    if (appStatusFilter !== "all" && app.status !== appStatusFilter) return false;
+    if (pipelineStage !== "all") {
+      const st = PIPELINE_STEPS.find((x) => x.id === pipelineStage);
+      if (st && !st.match(app.status)) return false;
+    }
+    if (mineOnly && !(user && app.assignedHR?.id === user.id)) return false;
     if (appDeptFilter !== "all") {
       const d = appDeptFilter.toLowerCase();
       const matchDept = app.department?.toLowerCase() === d;
@@ -872,6 +1046,8 @@ function HRDashboardContent() {
 
   return (
     <div className="space-y-6">
+      {activeTab === "overview" ? (
+        <>
       {/* Executive Command Header */}
       <div className="portal-hero text-white rounded-2xl p-5 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-[#233550]">
         <div className="space-y-1">
@@ -919,52 +1095,25 @@ function HRDashboardContent() {
         </div>
       </div>
 
-      {/* Tab Navigation */}
-      <div className="border-b border-slate-200">
-        <nav className="flex space-x-6 overflow-x-auto pb-1 text-xs font-semibold">
-          {[
-            { id: "overview", label: "Overview", icon: Users },
-            { id: "accounts", label: `Account Provisioning (${accounts.length})`, icon: KeyRound },
-            { id: "recruitment", label: `Candidate Pipeline (${applications.length})`, icon: UserPlus },
-            { id: "campaigns", label: `Campaigns (${campaigns.length})`, icon: Briefcase },
-            { id: "employees", label: `Staff Directory (${employees.length})`, icon: Users },
-            { id: "leaves", label: `Leave Approvals (${leaves.length})`, icon: Calendar },
-            { id: "export", label: "Data Export", icon: Download },
-            { id: "announcements", label: "Announcements", icon: Megaphone },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  window.history.replaceState(null, "", tab.id === "overview" ? "/portal/hr" : `/portal/hr?tab=${tab.id}`);
-                }}
-                className={`pb-3 border-b-2 flex items-center gap-2 whitespace-nowrap transition-colors ${
-                  isActive
-                    ? "border-[#800F35] text-[#800F35]"
-                    : "border-transparent text-slate-500 hover:text-slate-900"
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+        </>
+      ) : (
+        <SectionHeader
+          title={HR_SECTION_TITLES[activeTab]?.title || "Human Resources"}
+          description={HR_SECTION_TITLES[activeTab]?.description}
+          actions={
+            <button
+              onClick={() => fetchHRData()}
+              disabled={loading}
+              className="px-3 py-2 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium rounded-lg border border-zinc-200 flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+          }
+        />
+      )}
 
       {/* Alerts */}
-      {actionSuccess && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between text-emerald-800 text-sm animate-in fade-in">
-          <div className="flex items-center gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span className="font-medium">{actionSuccess}</span>
-          </div>
-          <button onClick={() => setActionSuccess(null)} className="text-xs underline text-emerald-700">Dismiss</button>
-        </div>
-      )}
 
       {error && (
         <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between text-rose-800 text-sm animate-in fade-in">
@@ -1404,19 +1553,13 @@ function HRDashboardContent() {
                   />
                 </div>
 
-                <select
-                  value={appStatusFilter}
-                  onChange={(e) => setAppStatusFilter(e.target.value)}
-                  className="px-3 py-1.5 text-xs rounded-xl border border-gray-200 bg-white text-gray-700"
+                <button
+                  type="button"
+                  onClick={() => setMineOnly((v) => !v)}
+                  className={`px-3 py-1.5 text-xs rounded-xl border font-medium ${mineOnly ? "bg-zinc-900 text-white border-zinc-900" : "bg-white text-zinc-700 border-gray-200"}`}
                 >
-                  <option value="all">All Statuses</option>
-                  <option value="submitted">Submitted</option>
-                  <option value="under_review">Under Review</option>
-                  <option value="shortlisted">Shortlisted</option>
-                  <option value="interview_scheduled">Interview Scheduled</option>
-                  <option value="selected">Selected / Onboarded</option>
-                  <option value="rejected">Rejected</option>
-                </select>
+                  Assigned to me ({myAssignedCount})
+                </button>
 
                 <select
                   value={appDeptFilter}
@@ -1431,6 +1574,20 @@ function HRDashboardContent() {
               </div>
             </div>
 
+            <div className="flex flex-wrap gap-1.5 mb-4">
+              {[{ id: "all", label: "All" }, ...PIPELINE_STEPS].map((st) => (
+                <button
+                  key={st.id}
+                  onClick={() => setPipelineStage(st.id)}
+                  className={`px-3 py-1 rounded-full text-xs font-medium border transition ${
+                    pipelineStage === st.id ? "bg-[#800F35] text-white border-[#800F35]" : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50"
+                  }`}
+                >
+                  {st.label} <span className="opacity-70">{stageCounts[st.id] ?? 0}</span>
+                </button>
+              ))}
+            </div>
+
             {/* Applications Table */}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -1439,7 +1596,7 @@ function HRDashboardContent() {
                     <th className="py-3 px-4">Applicant</th>
                     <th className="py-3 px-4">Area / Dept</th>
                     <th className="py-3 px-4">Contact</th>
-                    <th className="py-3 px-4">Source</th>
+                    <th className="py-3 px-4">Handled by</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4">Submitted</th>
                     <th className="py-3 px-4 text-right">Actions</th>
@@ -1459,10 +1616,13 @@ function HRDashboardContent() {
                         <span className="block">{app.email}</span>
                         <span className="block text-2xs text-gray-400">{app.phoneNumber}</span>
                       </td>
-                      <td className="py-3 px-4">
-                        <span className="px-2 py-0.5 rounded-full text-2xs font-medium bg-gray-100 text-gray-600">
-                          {app.source === "website_volunteer_form" ? "Website Form" : "Portal Recruitment"}
-                        </span>
+                      <td className="py-3 px-4 text-gray-700">
+                        {app.assignedHR?.name || <span className="text-gray-400">Unassigned</span>}
+                        {app.interviewDetails?.scheduledAt && app.status === "interview_scheduled" && (
+                          <span className="block text-2xs text-sky-700">
+                            {new Date(app.interviewDetails.scheduledAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <span
@@ -1490,7 +1650,7 @@ function HRDashboardContent() {
                           className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-gray-200 text-gray-700 hover:bg-white hover:text-brand-dark transition-colors font-medium text-2xs shadow-2xs"
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          Review
+                          Open
                         </button>
                       </td>
                     </tr>
@@ -2108,244 +2268,323 @@ function HRDashboardContent() {
         </div>
       )}
 
-      {/* MODAL: APPLICATION DETAIL & ACTIONS */}
-      {selectedApp && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-gray-100 max-h-[90vh] overflow-y-auto animate-in zoom-in-95">
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="text-2xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
-                  {selectedApp.status.replace(/_/g, " ")}
-                </span>
-                <h3 className="text-xl font-bold font-heading text-brand-pitch mt-2">{selectedApp.fullName}</h3>
-                <p className="text-xs text-gray-500">{selectedApp.email} • {selectedApp.phoneNumber}</p>
-              </div>
-              <button
-                onClick={() => setSelectedApp(null)}
-                className="text-gray-400 hover:text-gray-700 text-lg font-bold"
-              >
-                ✕
-              </button>
-            </div>
+      {/* CANDIDATE PANEL: assign → schedule (Google Meet) → email invite → feedback → decision */}
+      <SidePanel
+        open={Boolean(selectedApp)}
+        onClose={() => setSelectedApp(null)}
+        title={selectedApp?.fullName || "Candidate"}
+        subtitle={selectedApp ? `${selectedApp.email} · ${selectedApp.phoneNumber}` : undefined}
+        width="max-w-2xl"
+      >
+        {selectedApp && (() => {
+          const appId = (selectedApp._id || selectedApp.id) as string;
+          const leader = canManageRecruitment(user);
+          const assignedToMe = Boolean(user && selectedApp.assignedHR?.id && selectedApp.assignedHR.id === user.id);
+          const canWork = leader || assignedToMe;
+          const stageIndex = PIPELINE_STEPS.findIndex((st) => st.match(selectedApp.status));
+          const hrTeam = employees.filter((e) => e.role === "hr" && e.status === "active");
+          const scheduled = selectedApp.interviewDetails?.scheduledAt;
+          return (
+            <div className="space-y-6 text-sm">
+              {/* Progress */}
+              <ol className="flex items-center gap-1 overflow-x-auto pb-1">
+                {PIPELINE_STEPS.map((st, i) => (
+                  <li key={st.id} className="flex items-center gap-1 shrink-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium ${
+                        i < stageIndex
+                          ? "bg-emerald-50 text-emerald-700"
+                          : i === stageIndex
+                          ? "bg-[#800F35] text-white"
+                          : "bg-zinc-100 text-zinc-500"
+                      }`}
+                    >
+                      {st.label}
+                    </span>
+                    {i < PIPELINE_STEPS.length - 1 && <ChevronRight className="w-3 h-3 text-zinc-300" />}
+                  </li>
+                ))}
+              </ol>
 
-            <div className="mt-5 space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3 p-3.5 bg-slate-50 rounded-xl">
-                <div>
-                  <span className="text-gray-500 block">Area of Interest:</span>
-                  <span className="font-semibold text-gray-900">{selectedApp.areaOfInterest || selectedApp.department || "General"}</span>
-                </div>
-                <div>
-                  <span className="text-gray-500 block">City / Location:</span>
-                  <span className="font-semibold text-gray-900">{selectedApp.city || "Not specified"}</span>
-                </div>
-                <div>
-                  <span className="text-gray-500 block">Instagram / Social:</span>
-                  <span className="font-semibold text-gray-900">{selectedApp.instagramId || "None"}</span>
-                </div>
-                <div>
-                  <span className="text-gray-500 block">Age:</span>
-                  <span className="font-semibold text-gray-900">{selectedApp.age || "N/A"}</span>
-                </div>
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  ["Area of interest", selectedApp.areaOfInterest || selectedApp.department || "General"],
+                  ["City", selectedApp.city || "—"],
+                  ["Instagram", selectedApp.instagramId || "—"],
+                  ["Age", selectedApp.age || "—"],
+                ].map(([k, v]) => (
+                  <div key={k} className="bg-zinc-50 rounded-lg p-3">
+                    <div className="text-xs text-zinc-500">{k}</div>
+                    <div className="font-medium text-zinc-900 mt-0.5 break-words">{v}</div>
+                  </div>
+                ))}
               </div>
 
               <div>
-                <h4 className="font-bold text-gray-900 mb-1">Motivation / Personal Statement:</h4>
-                <p className="text-gray-700 p-3 bg-slate-50 rounded-xl leading-relaxed whitespace-pre-wrap">
+                <h4 className="text-xs font-semibold text-zinc-700 mb-1.5">Motivation</h4>
+                <p className="text-zinc-700 p-3 bg-zinc-50 rounded-lg leading-relaxed whitespace-pre-wrap">
                   {selectedApp.motivation || "No statement provided."}
                 </p>
               </div>
 
-              {selectedApp.interviewDetails?.scheduledAt && (
-                <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl">
-                  <h4 className="font-bold text-blue-900 mb-1 flex items-center gap-1.5">
-                    <Calendar className="w-4 h-4 text-blue-700" />
-                    Interview Scheduled
-                  </h4>
-                  <p className="text-blue-800">Date: {new Date(selectedApp.interviewDetails.scheduledAt).toLocaleString()}</p>
-                  {selectedApp.interviewDetails.meetingLink && (
-                    <a
-                      href={selectedApp.interviewDetails.meetingLink}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-blue-700 underline block mt-1"
-                    >
-                      Join Meeting Link
-                    </a>
+              {/* Step 1: Assign to HR member */}
+              <section className="rounded-xl border border-zinc-200 p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 className="font-semibold text-zinc-900">1. Handled by</h4>
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      {selectedApp.assignedHR?.name
+                        ? `${selectedApp.assignedHR.name}${selectedApp.assignedHR.assignedByName ? ` · assigned by ${selectedApp.assignedHR.assignedByName}` : ""}`
+                        : "Not assigned yet."}
+                    </p>
+                  </div>
+                  {assignedToMe && (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 font-medium">Assigned to you</span>
                   )}
                 </div>
-              )}
+                {leader && (
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <select
+                      value={hrAssignId}
+                      onChange={(e) => setHrAssignId(e.target.value)}
+                      className="flex-1 px-3 py-2 rounded-lg border border-zinc-200 bg-white text-sm"
+                    >
+                      <option value="">Choose an HR team member…</option>
+                      {hrTeam.map((emp) => (
+                        <option key={emp._id || emp.id} value={emp._id || emp.id}>
+                          {emp.name} — {(emp.designation || "hr member").replace(/_/g, " ")}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() => handleAssignHR(appId)}
+                      disabled={!hrAssignId || hrBusy === "assign"}
+                      className="px-3 py-2 rounded-lg text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 disabled:opacity-40"
+                    >
+                      {hrBusy === "assign" ? "Assigning…" : selectedApp.assignedHR?.name ? "Reassign" : "Assign"}
+                    </button>
+                  </div>
+                )}
+                {leader && hrTeam.length === 0 && (
+                  <p className="text-xs text-amber-700">No active HR team members found in the staff directory.</p>
+                )}
+              </section>
 
-              {selectedApp.onboardingDetails?.onboardedAt && (
-                <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl">
-                  <h4 className="font-bold text-emerald-900 mb-1 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-                    Candidate Onboarded
-                  </h4>
-                  <p className="text-emerald-800">
-                    Role: <strong>{selectedApp.onboardingDetails.assignedRole}</strong> ({selectedApp.onboardingDetails.assignedDepartment})
-                  </p>
+              {/* Step 2: Schedule & invite */}
+              <section className="rounded-xl border border-zinc-200 p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 className="font-semibold text-zinc-900">2. Interview</h4>
+                    {scheduled ? (
+                      <p className="text-xs text-zinc-600 mt-0.5">
+                        {new Date(scheduled).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                        {" · "}
+                        {selectedApp.interviewDetails?.durationMinutes || 30} min · {selectedApp.interviewDetails?.mode || "Online"}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-zinc-500 mt-0.5">Not scheduled yet.</p>
+                    )}
+                  </div>
+                  {selectedApp.interviewDetails?.inviteSentAt ? (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-medium flex items-center gap-1 shrink-0">
+                      <Mail className="w-3 h-3" /> Invite sent {new Date(selectedApp.interviewDetails.inviteSentAt).toLocaleDateString()}
+                    </span>
+                  ) : scheduled ? (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 font-medium shrink-0">Invite not sent</span>
+                  ) : null}
                 </div>
-              )}
+                {selectedApp.interviewDetails?.meetingLink && (
+                  <a
+                    href={selectedApp.interviewDetails.meetingLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-sky-700 hover:underline break-all"
+                  >
+                    <ExternalLink className="w-3 h-3" /> {selectedApp.interviewDetails.meetingLink}
+                  </a>
+                )}
 
-              {/* Status History */}
+                {canWork ? (
+                  <div className="space-y-3 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <label className="text-xs text-zinc-600 sm:col-span-2">
+                        Date & time
+                        <input
+                          type="datetime-local"
+                          value={schedDate}
+                          onChange={(e) => setSchedDate(e.target.value)}
+                          className="mt-1 w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm"
+                        />
+                      </label>
+                      <label className="text-xs text-zinc-600">
+                        Duration
+                        <select
+                          value={schedDuration}
+                          onChange={(e) => setSchedDuration(Number(e.target.value))}
+                          className="mt-1 w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm bg-white"
+                        >
+                          {[15, 20, 30, 45, 60, 90].map((m) => (
+                            <option key={m} value={m}>
+                              {m} min
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <label className="text-xs text-zinc-600">
+                        Format
+                        <select
+                          value={schedMode}
+                          onChange={(e) => setSchedMode(e.target.value)}
+                          className="mt-1 w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm bg-white"
+                        >
+                          <option value="Online">Google Meet</option>
+                          <option value="Phone">Phone call</option>
+                          <option value="In-Person">In person</option>
+                        </select>
+                      </label>
+                      {schedMode === "Online" && (
+                        <label className="text-xs text-zinc-600 sm:col-span-2">
+                          <span className="flex items-center justify-between">
+                            Google Meet link
+                            <a href="https://meet.google.com/new" target="_blank" rel="noreferrer" className="text-sky-700 hover:underline">
+                              Create a Meet ↗
+                            </a>
+                          </span>
+                          <input
+                            type="url"
+                            placeholder="https://meet.google.com/abc-defg-hij"
+                            value={schedLink}
+                            onChange={(e) => setSchedLink(e.target.value)}
+                            className="mt-1 w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm"
+                          />
+                        </label>
+                      )}
+                    </div>
+                    <label className="block text-xs text-zinc-600">
+                      Message to the candidate (optional)
+                      <textarea
+                        rows={2}
+                        value={schedNotes}
+                        onChange={(e) => setSchedNotes(e.target.value)}
+                        placeholder="e.g. Please keep your portfolio ready to share."
+                        className="mt-1 w-full px-3 py-2 rounded-lg border border-zinc-200 text-sm"
+                      />
+                    </label>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <button
+                        onClick={() => handleSaveInterview(appId, false)}
+                        disabled={hrBusy === "schedule"}
+                        className="px-3 py-2 rounded-lg text-xs font-semibold bg-white border border-zinc-200 text-zinc-800 hover:bg-zinc-50 disabled:opacity-40"
+                      >
+                        Save without emailing
+                      </button>
+                      <button
+                        onClick={() => handleSaveInterview(appId, true)}
+                        disabled={hrBusy === "schedule"}
+                        className="px-3 py-2 rounded-lg text-xs font-semibold bg-[#800F35] text-white hover:bg-[#6A0C2B] disabled:opacity-40 flex items-center gap-1.5"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        {hrBusy === "schedule" ? "Sending…" : "Save & email invite"}
+                      </button>
+                    </div>
+                    {scheduled && (
+                      <div className="flex justify-end">
+                        <button
+                          onClick={() => handleResendInvite(appId)}
+                          disabled={hrBusy === "invite"}
+                          className="text-xs text-zinc-600 hover:text-zinc-900 underline disabled:opacity-40"
+                        >
+                          {hrBusy === "invite" ? "Sending…" : "Resend the saved invite"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-zinc-500">Only HR leadership or the assigned HR member can schedule this interview.</p>
+                )}
+              </section>
+
+              {/* Step 3: Outcome */}
+              <section className="rounded-xl border border-zinc-200 p-4 space-y-3">
+                <h4 className="font-semibold text-zinc-900">3. Outcome</h4>
+                <div className="flex flex-wrap gap-2">
+                  {canWork && (
+                    <button
+                      onClick={() => setShowFeedbackModal(true)}
+                      className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
+                    >
+                      Interview feedback
+                    </button>
+                  )}
+                  {leader && (
+                    <>
+                      <button
+                        onClick={() => handleUpdateAppStatus(appId, "shortlisted")}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100"
+                      >
+                        Shortlist
+                      </button>
+                      <button
+                        onClick={() => setShowDecisionModal(true)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                      >
+                        Final decision
+                      </button>
+                      <button
+                        onClick={() => setShowOnboardModal(true)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700"
+                      >
+                        Onboard as member
+                      </button>
+                      <button
+                        onClick={async () => {
+                          const { confirmed, note } = await confirm({
+                            title: `Reject ${selectedApp.fullName}?`,
+                            message: "The application will be closed as rejected.",
+                            confirmLabel: "Reject",
+                            tone: "danger",
+                            withNote: { label: "Reason (kept in the timeline)", placeholder: "Optional" },
+                          });
+                          if (confirmed) handleUpdateAppStatus(appId, "rejected", note || "Rejected");
+                        }}
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
+                      >
+                        Reject
+                      </button>
+                    </>
+                  )}
+                  {!canWork && <p className="text-xs text-zinc-500">View only.</p>}
+                </div>
+                {selectedApp.onboardingDetails?.onboardedAt && (
+                  <p className="text-xs text-emerald-700">
+                    Onboarded as {selectedApp.onboardingDetails.assignedRole} ({selectedApp.onboardingDetails.assignedDepartment}).
+                  </p>
+                )}
+              </section>
+
               {selectedApp.statusHistory && selectedApp.statusHistory.length > 0 && (
                 <div>
-                  <h4 className="font-bold text-gray-900 mb-2">Application Timeline:</h4>
-                  <div className="space-y-2 border-l-2 border-gray-200 pl-3">
-                    {selectedApp.statusHistory.map((hist, idx) => (
-                      <div key={idx} className="text-2xs text-gray-600">
-                        <span className="font-semibold text-gray-800 uppercase">{hist.status.replace(/_/g, " ")}</span>
-                        <span className="text-gray-400 ml-1.5">({new Date(hist.changedAt).toLocaleDateString()})</span>
-                        {hist.note && <p className="text-gray-500 mt-0.5">{hist.note}</p>}
-                      </div>
+                  <h4 className="text-xs font-semibold text-zinc-700 mb-2">Timeline</h4>
+                  <ol className="space-y-2.5 border-l-2 border-zinc-200 pl-3">
+                    {[...selectedApp.statusHistory].reverse().map((hist, idx) => (
+                      <li key={idx} className="text-xs">
+                        <span className="font-medium text-zinc-800 capitalize">{hist.status.replace(/_/g, " ")}</span>
+                        <span className="text-zinc-400 ml-1.5">
+                          {new Date(hist.changedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                          {hist.changedByName ? ` · ${hist.changedByName}` : ""}
+                        </span>
+                        {hist.note && <p className="text-zinc-500 mt-0.5">{hist.note}</p>}
+                      </li>
                     ))}
-                  </div>
+                  </ol>
                 </div>
               )}
             </div>
-
-            {/* Application Action Buttons */}
-            <div className="mt-6 pt-4 border-t border-gray-100">
-              {!canManageRecruitment(user) ? (
-                <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs font-medium">
-                  <strong>View-Only Mode:</strong> HR Team Members hold view-only access and cannot update candidate status, assign interviewers, or onboard candidates.
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateAppStatus(selectedApp._id || selectedApp.id!, "shortlisted")}
-                      className="px-3 py-1.5 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 font-semibold text-xs hover:bg-purple-100"
-                    >
-                      Shortlist
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowAssignModal(true)}
-                      className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 font-semibold text-xs hover:bg-blue-100"
-                    >
-                      Assign Interviewer
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowFeedbackModal(true)}
-                      className="px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold text-xs hover:bg-indigo-100"
-                    >
-                      Submit Feedback
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowDecisionModal(true)}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-xs hover:bg-emerald-100"
-                    >
-                      Final Decision
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateAppStatus(selectedApp._id || selectedApp.id!, "rejected")}
-                      className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-semibold text-xs hover:bg-rose-100"
-                    >
-                      Reject
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowInterviewModal(true)}
-                      className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold text-xs hover:bg-blue-700"
-                    >
-                      Schedule Interview
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowOnboardModal(true)}
-                      className="px-3.5 py-1.5 rounded-lg bg-brand-emerald text-white font-semibold text-xs hover:bg-brand-dark"
-                    >
-                      Onboard as Staff
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: SCHEDULE INTERVIEW */}
-      {showInterviewModal && selectedApp && (
-        <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 animate-in zoom-in-95">
-            <h3 className="text-base font-bold font-heading text-brand-pitch">Schedule Candidate Interview</h3>
-            <p className="text-xs text-gray-500 mt-1">Candidate: <strong>{selectedApp.fullName}</strong></p>
-
-            <form onSubmit={handleScheduleInterview} className="mt-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Interview Date & Time *</label>
-                <input
-                  type="datetime-local"
-                  required
-                  value={interviewDate}
-                  onChange={(e) => setInterviewDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Interview Mode</label>
-                <select
-                  value={interviewMode}
-                  onChange={(e) => setInterviewMode(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white"
-                >
-                  <option value="Online">Online Video (Google Meet / Zoom)</option>
-                  <option value="In-Person">In-Person</option>
-                  <option value="Phone">Phone Call</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Meeting Link / Location</label>
-                <input
-                  type="text"
-                  placeholder="https://meet.google.com/..."
-                  value={interviewLink}
-                  onChange={(e) => setInterviewLink(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Interview Notes</label>
-                <textarea
-                  rows={2}
-                  placeholder="Specific topics, portfolio review, text analysis..."
-                  value={interviewNotes}
-                  onChange={(e) => setInterviewNotes(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowInterviewModal(false)}
-                  className="px-3 py-1.5 text-xs text-gray-600 hover:text-gray-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-700"
-                >
-                  Confirm Interview
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          );
+        })()}
+      </SidePanel>
 
       {/* MODAL: ONBOARD CANDIDATE */}
       {showOnboardModal && selectedApp && (
@@ -2511,101 +2750,6 @@ function HRDashboardContent() {
                   }`}
                 >
                   Submit Decision
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL: ASSIGN INTERVIEWER */}
-      {showAssignModal && selectedApp && (
-        <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 animate-in zoom-in-95">
-            <h3 className="text-base font-bold font-heading text-brand-pitch">Assign Interviewer</h3>
-            <p className="text-xs text-gray-500 mt-1">Candidate: <strong>{selectedApp.fullName}</strong></p>
-
-            <form onSubmit={handleAssignInterviewer} className="mt-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Select Interviewer *</label>
-                <select
-                  required
-                  value={assignInterviewerId}
-                  onChange={(e) => {
-                    setAssignInterviewerId(e.target.value);
-                    const emp = employees.find((em) => (em._id || em.id) === e.target.value);
-                    if (emp) setAssignInterviewerName(emp.name);
-                  }}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white"
-                >
-                  <option value="">-- Choose Team Member / Staff --</option>
-                  {employees.map((emp) => (
-                    <option key={emp._id || emp.id} value={emp._id || emp.id}>
-                      {emp.name} ({emp.department || emp.role} - {emp.designation || "Staff"})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Interview Date & Time</label>
-                <input
-                  type="datetime-local"
-                  value={assignDate}
-                  onChange={(e) => setAssignDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Mode</label>
-                  <select
-                    value={assignMode}
-                    onChange={(e) => setAssignMode(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200 bg-white"
-                  >
-                    <option value="Online">Online Video</option>
-                    <option value="In-Person">In-Person</option>
-                    <option value="Phone">Phone</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">Meeting Link</label>
-                  <input
-                    type="text"
-                    placeholder="https://meet.google.com/..."
-                    value={assignLink}
-                    onChange={(e) => setAssignLink(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Notes / Instructions</label>
-                <textarea
-                  rows={2}
-                  placeholder="Focus areas or assessment guidance for interviewer..."
-                  value={assignNotes}
-                  onChange={(e) => setAssignNotes(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-gray-200"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAssignModal(false)}
-                  className="px-3 py-1.5 text-xs text-gray-600 hover:text-gray-900"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 rounded-xl hover:bg-blue-700 shadow-xs"
-                >
-                  Assign & Dispatch Notice
                 </button>
               </div>
             </form>
