@@ -28,7 +28,6 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   Wallet,
-  PiggyBank,
   Check,
   X,
 } from "lucide-react";
@@ -358,8 +357,8 @@ function FinancePortalContent() {
 
   // Format PKR Currency
   const formatPKR = (amount?: number) => {
-    if (amount === undefined || amount === null) return "₨ 0";
-    return `₨ ${Number(amount).toLocaleString("en-PK")}`;
+    if (amount === undefined || amount === null) return "Rs 0";
+    return `Rs ${Number(amount).toLocaleString("en-PK")}`;
   };
 
   // Format Date
@@ -767,7 +766,7 @@ function FinancePortalContent() {
             { id: "overview", label: "Financial Overview", icon: TrendingUp },
             { id: "income", label: "Income & Donations", icon: Receipt },
             { id: "expenses", label: "Expense Claims", icon: CreditCard },
-            { id: "budgets", label: "Department Budgets", icon: PiggyBank },
+            { id: "budgets", label: "Department Budgets", icon: Wallet },
             { id: "reports", label: "Reports & Exports", icon: FileText },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -863,7 +862,7 @@ function FinancePortalContent() {
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Budget Utilization</span>
                 <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
-                  <PiggyBank className="w-4 h-4" />
+                  <Wallet className="w-4 h-4" />
                 </div>
               </div>
               <p className="text-2xl font-bold text-[#17243A] mt-3">
@@ -1512,7 +1511,7 @@ function FinancePortalContent() {
 
               <div className="p-5 border border-gray-200 rounded-xl bg-gray-50/50 flex flex-col justify-between">
                 <div>
-                  <PiggyBank className="w-8 h-8 text-indigo-600 mb-3" />
+                  <Wallet className="w-8 h-8 text-indigo-600 mb-3" />
                   <h4 className="font-bold text-sm text-gray-900">Annual Budget & Utilization</h4>
                   <p className="text-xs text-gray-500 mt-1">
                     Export departmental budget allocations, actual expenditures, remaining funds, and utilization rates.
@@ -2014,7 +2013,7 @@ function FinancePortalContent() {
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-gray-200 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <h3 className="font-bold text-gray-900 text-base flex items-center gap-2">
-                <PiggyBank className="w-5 h-5 text-emerald-600" /> Allocate Departmental Budget
+                <Wallet className="w-5 h-5 text-emerald-600" /> Allocate Departmental Budget
               </h3>
               <button onClick={() => setShowBudgetModal(false)} className="text-gray-400 hover:text-gray-600">
                 <X className="w-5 h-5" />
@@ -2118,7 +2117,7 @@ function FinancePortalContent() {
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-gray-200 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <h3 className="font-bold text-gray-900 text-base flex items-center gap-2">
-                <PiggyBank className="w-5 h-5 text-indigo-600" /> Adjust Budget Allocation
+                <Wallet className="w-5 h-5 text-indigo-600" /> Adjust Budget Allocation
               </h3>
               <button onClick={() => setShowEditBudgetModal(false)} className="text-gray-400 hover:text-gray-600">
                 <X className="w-5 h-5" />

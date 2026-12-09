@@ -29,7 +29,7 @@ import {
   Megaphone,
   Receipt,
   CreditCard,
-  PiggyBank,
+  Wallet,
   Image as ImageIcon,
   Lock,
   Clapperboard,
@@ -113,7 +113,7 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
         { label: "Finance Overview", href: "/portal/finance", icon: LayoutDashboard },
         { label: "Income & Donations", href: "/portal/finance?tab=income", icon: Receipt },
         { label: "Expense Claims", href: "/portal/finance?tab=expenses", icon: CreditCard },
-        { label: "Department Budgets", href: "/portal/finance?tab=budgets", icon: PiggyBank },
+        { label: "Department Budgets", href: "/portal/finance?tab=budgets", icon: Wallet },
         { label: "Financial Reports", href: "/portal/finance?tab=reports", icon: FileText },
         { label: "Public Website", href: "/", icon: ExternalLink, isExternal: true },
       ];
