@@ -19,6 +19,7 @@ import {
   Clapperboard,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { LettersSection } from "@/components/portal/LettersSection";
 import { usePortalUI, SectionHeader, EmptyState, readApi } from "@/components/portal/PortalUI";
 
 interface TaskSubmissionDetails {
@@ -371,7 +372,7 @@ function MemberDashboardContent() {
       ) : (
         <SectionHeader
           eyebrow={`${user?.department || "My"} Department`}
-          title={({ tasks: "My Tasks", leaves: "Leave Requests", announcements: "Announcements" } as Record<string, string>)[activeTab] || "My Workspace"}
+          title={({ tasks: "My Tasks", leaves: "Leave Requests", announcements: "Announcements", letters: "Letters" } as Record<string, string>)[activeTab] || "My Workspace"}
           actions={
             <>
               <button
@@ -403,6 +404,8 @@ function MemberDashboardContent() {
           <span className="font-semibold">{error}</span>
         </div>
       )}
+
+      {activeTab === "letters" && <LettersSection />}
 
       {activeTab === "announcements" && (
         <div className="bg-white rounded-2xl border border-zinc-200 overflow-hidden">

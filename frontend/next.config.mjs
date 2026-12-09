@@ -127,6 +127,14 @@ const nextConfig = {
         destination: `${backendUrl}/api/announcements/:path*`,
       },
       {
+        source: '/api/letters',
+        destination: `${backendUrl}/api/letters`,
+      },
+      {
+        source: '/api/letters/:path*',
+        destination: `${backendUrl}/api/letters/:path*`,
+      },
+      {
         source: '/api/recruitment/:path*',
         destination: `${backendUrl}/api/recruitment/:path*`,
       },

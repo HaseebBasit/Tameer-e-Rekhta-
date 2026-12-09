@@ -8,6 +8,7 @@ import { fetchWithAuth, getSessionToken } from "@/lib/api";
 import { canPublishMediaGallery, isMediaWebsitePublisher, normalizeDesignation, getDesignationDisplayName } from "@/lib/authorization";
 import { usePortalUI, SectionHeader } from "@/components/portal/PortalUI";
 import { MediaRequestsQueue } from "@/components/portal/MediaHandoffs";
+import { LettersSection } from "@/components/portal/LettersSection";
 import {
   Image as ImageIcon,
   CheckSquare,
@@ -972,6 +973,7 @@ function MediaDashboardContent() {
             ({
               gallery: isAuthorized ? "Media Bank" : "Shared Media Bank",
               handoffs: "Media Requests",
+              letters: "Letters",
               tasks: "Creative Tasks",
               submissions: "Review Deliverables",
               members: "Media Team",
@@ -1065,6 +1067,7 @@ function MediaDashboardContent() {
       </div>
 
       {activeTab === "handoffs" && isAuthorized && <MediaRequestsQueue currentUserId={user?.id} />}
+      {activeTab === "letters" && isAuthorized && <LettersSection />}
 
       {/* ------------------------------------------------------------- */}
       {/* TAB 1: OVERVIEW */}

@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { usePortalUI, SectionHeader, EmptyState, readApi } from "@/components/portal/PortalUI";
+import { LettersSection } from "@/components/portal/LettersSection";
 import { DepartmentMediaBoard, type HandoffTask } from "@/components/portal/MediaHandoffs";
 
 interface DepartmentMetrics {
@@ -462,10 +463,13 @@ function DepartmentDashboardContent() {
               leaves: "Department Leaves",
               media: "Media Handoffs",
               announcements: "Announcements",
+              letters: "Letters",
             } as Record<string, string>)[activeTab] || departmentName
           }
           description={
-            activeTab === "media"
+            activeTab === "letters"
+              ? "Write a private letter to a member of your team. Only that member can read it."
+              : activeTab === "media"
               ? "Send submitted work to the Media team and track what comes back."
               : activeTab === "submissions"
               ? "Submitted work and media-finished tasks waiting for your approval."
@@ -493,6 +497,8 @@ function DepartmentDashboardContent() {
           }
         />
       )}
+
+      {activeTab === "letters" && <LettersSection />}
 
       {activeTab === "media" && (
         <DepartmentMediaBoard tasks={tasks as HandoffTask[]} canForward={!isMediaDepartment} onChanged={fetchDepartmentData} />

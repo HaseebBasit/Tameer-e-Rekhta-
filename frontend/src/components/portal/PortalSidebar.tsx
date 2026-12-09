@@ -10,6 +10,7 @@ import { getDesignationDisplayName } from "@/lib/authorization";
 import { usePortalUI } from "@/components/portal/PortalUI";
 import {
   LayoutDashboard,
+  Mail,
   HardDrive,
   Building2,
   CheckSquare,
@@ -103,6 +104,7 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
         { label: "Leave Management", href: "/portal/hr?tab=leaves", icon: Calendar },
         { label: "Export HR Data", href: "/portal/hr?tab=export", icon: Download },
         { label: "Media Bank", href: "/portal/media", icon: ImageIcon },
+        { label: "Letters", href: "/portal/hr?tab=letters", icon: Mail },
         { label: "Announcements", href: "/portal/hr?tab=announcements", icon: Megaphone },
         { label: "Public Website", href: "/", icon: ExternalLink, isExternal: true },
       ];
@@ -133,6 +135,7 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
         { label: "Department Leaves", href: `${baseOverviewHref}?tab=leaves`, icon: Calendar },
         { label: "Blind Assessment", href: `${baseOverviewHref}?tab=assessment`, icon: Award, confidential: true },
         { label: "Media Bank", href: "/portal/media?tab=gallery", icon: ImageIcon },
+        { label: "Letters", href: `${baseOverviewHref}?tab=letters`, icon: Mail },
         { label: "Announcements", href: `${baseOverviewHref}?tab=announcements`, icon: Megaphone },
         { label: "Public Website", href: "/", icon: ExternalLink, isExternal: true },
       ];
@@ -146,6 +149,7 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
       { label: "Leave Requests", href: "/portal/member?tab=leaves", icon: Calendar },
       ...(isMediaMember ? [{ label: "Media Requests", href: "/portal/media?tab=handoffs", icon: Clapperboard }] : []),
       { label: "Media Bank", href: "/portal/media", icon: ImageIcon },
+      { label: "Letters", href: "/portal/member?tab=letters", icon: Mail },
       { label: "Announcements", href: "/portal/member?tab=announcements", icon: Megaphone },
       { label: "Public Website", href: "/", icon: ExternalLink, isExternal: true },
     ];
