@@ -38,7 +38,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   // Loading state while checking auth
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F6F7FA] flex items-center justify-center">
+      <div className="min-h-screen portal-shell flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
           <div className="w-12 h-12 border-4 border-[#800F35] border-t-transparent rounded-full animate-spin"></div>
           <p className="text-sm font-semibold text-[#17243A]">Loading Tameer-e-Rekhta Portal...</p>
@@ -53,7 +53,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   }
 
   return (
-    <div className="h-screen flex overflow-hidden bg-[#F6F7FA]">
+    <div className="h-screen h-[100dvh] flex overflow-hidden portal-shell">
       {/* Pinned Desktop Sidebar & Mobile Slide-in Drawer */}
       <PortalSidebar
         mobileOpen={mobileSidebarOpen}
@@ -64,8 +64,8 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
         <EmergencyAccessBanner />
         <PortalHeader onOpenMobileSidebar={() => setMobileSidebarOpen(true)} />
-        <main className="flex-1 p-3 sm:p-5 md:p-6 lg:p-8 overflow-y-auto overflow-x-hidden min-h-0">
-          {children}
+        <main className="portal-main portal-scroll flex-1 p-3 sm:p-5 md:p-6 lg:p-8 overflow-y-auto overflow-x-hidden min-h-0">
+          <div className="w-full max-w-[1400px] mx-auto">{children}</div>
         </main>
       </div>
     </div>

@@ -186,13 +186,13 @@ export function PortalHeader({ onOpenMobileSidebar }: HeaderProps) {
   const designationDisplay = getDesignationDisplayName(user?.designation, user?.role);
 
   return (
-    <header className="h-16 bg-white border-b border-[#E2E8F0] px-3 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-[0_1px_2px_rgba(0,0,0,0.03)] shrink-0">
+    <header className="h-16 sm:h-[68px] bg-white/85 backdrop-blur-md border-b border-[#ECEAF1] px-3 sm:px-6 flex items-center justify-between gap-2 sticky top-0 z-30 shadow-[0_1px_0_rgba(23,36,58,0.02),0_6px_20px_-14px_rgba(23,36,58,0.25)] shrink-0">
       {/* Left side: Mobile Hamburger Button & Search Bar */}
       <div className="flex items-center gap-2 sm:gap-3 flex-1 max-w-lg min-w-0" ref={searchContainerRef}>
         {onOpenMobileSidebar && (
           <button
             onClick={onOpenMobileSidebar}
-            className="md:hidden p-2 -ml-1 text-slate-600 hover:text-[#800F35] hover:bg-slate-100 rounded-lg transition active:scale-95"
+            className="md:hidden p-2 -ml-1 text-[#17243A] hover:text-[#800F35] bg-[#F5F4F8] hover:bg-[#FDF2F4] rounded-xl transition active:scale-95"
             aria-label="Open Navigation Menu"
           >
             <Menu className="w-5 h-5" />
@@ -201,10 +201,10 @@ export function PortalHeader({ onOpenMobileSidebar }: HeaderProps) {
 
         {/* Search Bar with live search dropdown */}
         <div className="relative w-full max-w-[200px] sm:max-w-xs md:max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
-            placeholder="Search portal, actions, pages..."
+            placeholder="Search anything..."
             value={searchTerm}
             onFocus={() => setIsSearchOpen(true)}
             onChange={(e) => {
@@ -213,7 +213,7 @@ export function PortalHeader({ onOpenMobileSidebar }: HeaderProps) {
               setActiveSearchIndex(0);
             }}
             onKeyDown={handleSearchKeyDown}
-            className="w-full pl-9 pr-8 py-1.5 sm:py-2 text-xs sm:text-sm bg-[#F8F9FA] border border-slate-200 rounded-lg focus:outline-none focus:border-[#800F35] focus:bg-white focus:ring-1 focus:ring-[#800F35]/20 transition placeholder:text-slate-400"
+            className="w-full pl-10 pr-8 py-2 sm:py-2.5 text-xs sm:text-sm bg-[#F5F4F8] border border-transparent rounded-full focus:outline-none focus:border-[#800F35]/40 focus:bg-white focus:ring-4 focus:ring-[#800F35]/10 transition placeholder:text-slate-400"
           />
           {searchTerm && (
             <button
@@ -229,7 +229,7 @@ export function PortalHeader({ onOpenMobileSidebar }: HeaderProps) {
 
           {/* Live Search Quick Actions Dropdown */}
           {isSearchOpen && (
-            <div className="absolute left-0 mt-2 w-[calc(100vw-2rem)] sm:w-96 max-w-md bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 overflow-hidden animate-in fade-in duration-150">
+            <div className="absolute left-0 mt-2 w-[calc(100vw-1.5rem)] sm:w-96 max-w-md bg-white rounded-2xl shadow-2xl shadow-[#17243A]/10 border border-[#ECEAF1] py-2 z-50 overflow-hidden animate-in fade-in duration-150">
               <div className="px-3 py-1.5 border-b border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-semibold uppercase tracking-wider">
                 <span>Quick Navigation</span>
                 <span className="text-[10px] text-slate-400 font-normal">Press Enter ↵ to open</span>
@@ -294,7 +294,7 @@ export function PortalHeader({ onOpenMobileSidebar }: HeaderProps) {
         <div className="relative" ref={notificationContainerRef}>
           <button
             onClick={() => setShowDropdown(!showDropdown)}
-            className="relative p-2 text-slate-600 hover:text-[#800F35] hover:bg-slate-100 rounded-lg transition active:scale-95"
+            className="relative p-2.5 text-[#17243A] hover:text-[#800F35] bg-[#F5F4F8] hover:bg-[#FDF2F4] rounded-full transition active:scale-95"
             title="Notifications"
             aria-label="View notifications"
           >
@@ -308,7 +308,7 @@ export function PortalHeader({ onOpenMobileSidebar }: HeaderProps) {
 
           {/* Notifications Dropdown Popover */}
           {showDropdown && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-1.5rem)] bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-50 animate-in fade-in-50">
+            <div className="absolute right-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-2xl shadow-[#17243A]/10 border border-[#ECEAF1] py-2 z-50 animate-in fade-in-50">
               <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
@@ -371,12 +371,12 @@ export function PortalHeader({ onOpenMobileSidebar }: HeaderProps) {
         </div>
 
         {/* User Mini Profile */}
-        <div className="flex items-center gap-2 pl-2 sm:pl-3 border-l border-slate-200 rounded-lg p-1">
-          <div className="w-8 h-8 rounded-full bg-[#800F35] text-white flex items-center justify-center text-xs font-bold uppercase border border-[#D7A84B] shadow-xs shrink-0">
+        <div className="flex items-center gap-2.5 pl-2 sm:pl-3 sm:border-l border-[#ECEAF1] p-1">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-[#A3164A] to-[#600B27] text-white flex items-center justify-center text-sm font-bold uppercase ring-2 ring-[#D7A84B]/70 ring-offset-2 ring-offset-white shadow-md shrink-0">
             {user?.name?.charAt(0) || "U"}
           </div>
           <div className="hidden sm:block text-left max-w-[120px] lg:max-w-[160px]">
-            <p className="text-xs font-bold text-slate-900 leading-tight truncate">{user?.name}</p>
+            <p className="text-[13px] font-bold text-[#17243A] leading-tight truncate">{user?.name}</p>
             <p className="text-[10px] text-slate-500 leading-tight truncate">{designationDisplay}</p>
           </div>
         </div>

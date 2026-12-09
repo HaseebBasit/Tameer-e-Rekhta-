@@ -703,7 +703,7 @@ function SuperAdminDashboardContent() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       {/* Executive Command Header */}
-      <div className="bg-[#17243A] text-white rounded-2xl p-5 sm:p-7 shadow-rekhta flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-[#233550]">
+      <div className="portal-hero text-white rounded-2xl p-5 sm:p-7 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-[#233550]">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <span className="font-urdu text-lg sm:text-xl text-[#D7A84B] font-bold">

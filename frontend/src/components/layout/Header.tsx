@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Image from "next/image";
-import { Menu } from "lucide-react";
+import { Menu, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { MobileMenu } from "./MobileMenu";
 import { Container } from "@/components/ui/Container";
@@ -55,9 +55,9 @@ export const Header: React.FC = () => {
           {/* Brand Logo */}
           <Link
             href="/"
-            className="group flex items-center gap-3 transition-transform duration-200 hover:scale-[1.01]"
+            className="group flex items-center gap-2 sm:gap-3 min-w-0 transition-transform duration-200 hover:scale-[1.01]"
           >
-            <div className="w-11 h-11 rounded-full overflow-hidden bg-brand-mint/50 border border-brand-emerald/20 flex items-center justify-center p-1 shadow-xs group-hover:border-brand-emerald transition-colors">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-full overflow-hidden bg-brand-mint/50 border border-brand-emerald/20 flex items-center justify-center p-1 shadow-xs group-hover:border-brand-emerald transition-colors">
               <Image
                 src="/images/logo-mark.png"
                 alt="Ta'meer-e-Rekhta Official Logo"
@@ -67,7 +67,7 @@ export const Header: React.FC = () => {
               />
             </div>
             <div className="flex flex-col">
-              <span className="font-heading font-extrabold text-brand-pitch text-lg sm:text-xl tracking-tight leading-none">
+              <span className="font-heading font-extrabold text-brand-pitch text-[15px] min-[400px]:text-lg sm:text-xl tracking-tight leading-none whitespace-nowrap">
                 Ta&apos;meer e Rekhta
               </span>
               <span className="urdu-text text-sm text-brand-green font-bold leading-tight mt-0.5">
@@ -118,7 +118,17 @@ export const Header: React.FC = () => {
           </div>
 
           {/* Mobile Hamburger Button */}
-          <div className="flex lg:hidden items-center gap-2">
+          <div className="flex lg:hidden items-center gap-1.5 sm:gap-2">
+            <Link
+              href="/portal/login"
+              aria-label="Management Portal Login"
+              title="Portal Login"
+              className="inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-full text-xs font-semibold text-[#800F35] bg-[#FDF2F4] border border-[#800F35]/15 hover:bg-[#800F35] hover:text-white transition-colors"
+            >
+              <LockKeyhole className="w-4 h-4" />
+              <span className="hidden sm:inline">Portal</span>
+            </Link>
+
             <Button
               href="/volunteer"
               variant="primary"

@@ -175,48 +175,58 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#17243A] text-white border-r border-[#202B38] select-none">
+    <div className="relative flex flex-col h-full bg-gradient-to-b from-[#141B2D] via-[#151C2F] to-[#10162A] text-white border-r border-white/5 select-none overflow-hidden">
+      {/* Soft burgundy glow + gold hairline */}
+      <div className="pointer-events-none absolute -top-24 -left-20 w-72 h-72 rounded-full bg-[#800F35]/25 blur-3xl" />
+      <div className="pointer-events-none absolute top-0 right-0 h-full w-px bg-gradient-to-b from-[#D7A84B]/40 via-transparent to-transparent" />
+
       {/* Brand & Calligraphy Logo Header */}
-      <div className="p-4 sm:p-5 border-b border-[#233550] flex flex-col items-center text-center relative shrink-0">
+      <div className="relative px-5 pt-6 pb-5 flex flex-col items-center text-center shrink-0">
         {onCloseMobile && (
           <button
             onClick={onCloseMobile}
-            className="md:hidden absolute top-4 right-4 p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-[#20314C] transition active:scale-95"
+            className="md:hidden absolute top-3 right-3 p-2 text-slate-400 hover:text-white rounded-full hover:bg-white/10 transition active:scale-95"
             aria-label="Close Sidebar"
           >
             <X className="w-5 h-5" />
           </button>
         )}
 
-        <div className="w-14 h-14 rounded-full bg-white/10 p-1.5 mb-2 border border-[#D7A84B]/50 shadow-md flex items-center justify-center">
-          <Image
-            src="/images/logo-mark.png"
-            alt="Ta'meer-e-Rekhta Logo"
-            width={44}
-            height={44}
-            className="object-contain"
-          />
+        <div className="flex items-center gap-2">
+          <div className="w-10 h-10 rounded-full bg-white/10 p-1 ring-1 ring-[#D7A84B]/50 shadow-lg shadow-black/30 flex items-center justify-center">
+            <Image
+              src="/images/logo-mark.png"
+              alt="Ta'meer-e-Rekhta Logo"
+              width={32}
+              height={32}
+              className="object-contain"
+            />
+          </div>
+          <div className="font-urdu text-[26px] font-bold text-white leading-[1.9] drop-shadow-[0_2px_8px_rgba(215,168,75,0.25)]">
+            تعمیرِ ریختہ
+          </div>
         </div>
-
-        <div className="font-urdu text-2xl font-bold tracking-wider text-[#D7A84B] mb-0.5 leading-snug">
-          تعمیرِ ریختہ
-        </div>
-        <div className="text-sm font-bold tracking-wide text-white">
+        <div className="font-serif text-[15px] tracking-wide text-[#E9D3A1] -mt-1">
           Tameer-e-Rekhta
         </div>
-        <div className="text-[10px] text-slate-400 uppercase tracking-widest mt-0.5 font-medium">
+        <div className="mt-1 text-[9.5px] text-slate-400 uppercase tracking-[0.22em] font-medium">
           Literature • Culture • Community
         </div>
 
         {/* Role Pill */}
-        <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-semibold bg-[#800F35] text-white border border-[#9F1239] shadow-sm">
+        <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-[#800F35]/90 text-white ring-1 ring-[#D7A84B]/40 shadow-md shadow-[#800F35]/30">
           <span className="w-1.5 h-1.5 rounded-full bg-[#D7A84B]"></span>
           <span>{roleDisplayName}</span>
         </div>
       </div>
 
+      <div className="relative mx-5 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent shrink-0" />
+
       {/* Navigation Links */}
-      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+      <nav className="portal-sidebar-scroll relative flex-1 overflow-y-auto px-3 py-4 space-y-1">
+        <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+          Navigation
+        </p>
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = isItemActive(item.href);
@@ -228,11 +238,13 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
                 href={item.href}
                 target="_blank"
                 onClick={onCloseMobile}
-                className="group flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:bg-[#20314C] hover:text-white transition-all duration-150"
+                className="group flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium text-slate-300 hover:bg-white/[0.06] hover:text-white transition-all duration-150"
               >
-                <Icon className="w-4 h-4 shrink-0 text-slate-400 group-hover:scale-110 transition-transform" />
+                <span className="w-8 h-8 rounded-lg flex items-center justify-center bg-white/[0.04] group-hover:bg-white/10 transition">
+                  <Icon className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-[#D7A84B]" />
+                </span>
                 <span className="flex-1 truncate">{item.label}</span>
-                <ExternalLink className="w-3.5 h-3.5 opacity-60" />
+                <ExternalLink className="w-3.5 h-3.5 opacity-50" />
               </Link>
             );
           }
@@ -244,21 +256,31 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
               scroll={false}
               onClick={onCloseMobile}
               className={cn(
-                "group flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs sm:text-sm font-medium transition-all duration-150",
+                "group relative flex items-center gap-3 px-3 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-150",
                 isActive
-                  ? "bg-[#800F35] text-white shadow-md shadow-[#800F35]/30 font-semibold ring-1 ring-[#D7A84B]/40"
-                  : "text-slate-300 hover:bg-[#20314C] hover:text-white"
+                  ? "bg-gradient-to-r from-[#8E1240] to-[#6A0C2C] text-white shadow-lg shadow-[#800F35]/35 font-semibold"
+                  : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
               )}
             >
-              <Icon
+              {isActive && (
+                <span className="absolute left-0 top-1/2 -translate-y-1/2 -ml-3 h-6 w-1 rounded-r-full bg-[#D7A84B]" />
+              )}
+              <span
                 className={cn(
-                  "w-4 h-4 shrink-0 transition-transform duration-150 group-hover:scale-110",
-                  isActive ? "text-[#D7A84B]" : "text-slate-400"
+                  "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition",
+                  isActive ? "bg-white/15" : "bg-white/[0.04] group-hover:bg-white/10"
                 )}
-              />
+              >
+                <Icon
+                  className={cn(
+                    "w-4 h-4 transition-transform duration-150 group-hover:scale-110",
+                    isActive ? "text-[#F3D48E]" : "text-slate-400 group-hover:text-[#D7A84B]"
+                  )}
+                />
+              </span>
               <span className="flex-1 truncate">{item.label}</span>
               {item.confidential && (
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-[#D7A84B] border border-amber-500/30">
+                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-md bg-[#D7A84B]/15 text-[#E9C77E] ring-1 ring-[#D7A84B]/30">
                   LOCKED
                 </span>
               )}
@@ -268,27 +290,27 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
       </nav>
 
       {/* User Profile Card at bottom */}
-      <div className="p-3 border-t border-[#233550] bg-[#131E30] shrink-0">
-        <div className="flex items-center gap-2.5 p-2 rounded-lg bg-[#17243A]/80 border border-[#233550]">
-          <div className="w-9 h-9 rounded-full bg-[#800F35] text-white border border-[#D7A84B] flex items-center justify-center font-bold text-xs uppercase shadow-sm shrink-0">
+      <div className="relative p-3 shrink-0">
+        <div className="flex items-center gap-2.5 p-2.5 rounded-2xl bg-white/[0.05] ring-1 ring-white/10 backdrop-blur">
+          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#A3164A] to-[#600B27] text-white ring-2 ring-[#D7A84B]/70 flex items-center justify-center font-bold text-sm uppercase shadow-md shrink-0">
             {user.name.charAt(0)}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-semibold text-white truncate">{user.name}</p>
-            <p className="text-[10px] text-slate-400 truncate">{designationDisplay}</p>
+            <p className="text-[13px] font-semibold text-white truncate">{user.name}</p>
+            <p className="text-[10.5px] text-slate-400 truncate">{designationDisplay}</p>
           </div>
           <Link
             href="/"
             target="_blank"
             title="Public Website"
-            className="p-1.5 text-slate-400 hover:text-[#D7A84B] hover:bg-[#20314C] rounded transition"
+            className="p-1.5 text-slate-400 hover:text-[#D7A84B] hover:bg-white/10 rounded-lg transition"
           >
             <ExternalLink className="w-4 h-4" />
           </Link>
           <button
             onClick={handleLogout}
             title="Sign Out Session"
-            className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded transition"
+            className="p-1.5 text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 rounded-lg transition"
           >
             <LogOut className="w-4 h-4" />
           </button>

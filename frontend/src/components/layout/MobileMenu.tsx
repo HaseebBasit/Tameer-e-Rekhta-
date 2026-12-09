@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Image from "next/image";
-import { X, Heart, ArrowRight } from "lucide-react";
+import { X, Heart, ArrowRight, LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 interface MobileMenuProps {
@@ -85,7 +85,8 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
           bottom: 0,
           width: "85vw",
           maxWidth: "320px",
-          height: "100vh",
+          height: "100dvh",
+          maxHeight: "100dvh",
           background: "#ffffff",
           boxShadow: "-10px 0 30px rgba(0,0,0,0.2)",
           borderTopLeftRadius: "20px",
@@ -129,8 +130,26 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
           </button>
         </div>
 
+        {/* Management Portal quick access — always visible at the top of the drawer */}
+        <div className="px-5 pt-4 flex-shrink-0">
+          <Link
+            href="/portal/login"
+            onClick={onClose}
+            className="flex items-center gap-3 px-4 py-3 rounded-xl text-white bg-gradient-to-r from-[#8E1240] to-[#17243A] shadow-md hover:shadow-lg transition-shadow"
+          >
+            <span className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center shrink-0">
+              <LockKeyhole className="w-4 h-4 text-[#F0DDB0]" />
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-semibold leading-tight">Management Portal</span>
+              <span className="block text-[11px] text-white/70 leading-tight">Team member login</span>
+            </span>
+            <ArrowRight className="w-4 h-4 opacity-80" />
+          </Link>
+        </div>
+
         {/* Nav Links */}
-        <nav className="flex-1 overflow-y-auto p-5 space-y-1" style={{ flex: "1 1 auto" }}>
+        <nav className="flex-1 overflow-y-auto p-5 space-y-1" style={{ flex: "1 1 auto", minHeight: 0 }}>
           {navLinks.map((link, i) => {
             const isActive = pathname === link.href;
             return (
@@ -159,7 +178,10 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
         </nav>
 
         {/* Drawer Footer Actions */}
-        <div className="p-5 border-t border-gray-100 space-y-3 bg-gray-50/50 flex-shrink-0">
+        <div
+          className="p-5 border-t border-gray-100 space-y-3 bg-gray-50/50 flex-shrink-0"
+          style={{ paddingBottom: "max(1.25rem, env(safe-area-inset-bottom))" }}
+        >
           <Button
             href="/volunteer"
             variant="primary"
@@ -182,14 +204,6 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
           >
             Support Our Mission
           </Button>
-
-          <Link
-            href="/portal/login"
-            onClick={onClose}
-            className="w-full flex items-center justify-center py-2.5 text-xs font-semibold text-gray-700 hover:text-brand-pitch border border-gray-200 rounded-xl hover:bg-gray-100/60 transition-colors"
-          >
-            Management Portal Login
-          </Link>
         </div>
       </div>
     </div>,
