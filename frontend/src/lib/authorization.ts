@@ -66,6 +66,18 @@ export const DESIGNATION_LABELS: Record<string, string> = {
   finance_member: "Finance Team Member",
 };
 
+/** HR accounts stored with a generic title (e.g. "coordination_incharge") hold the HR equivalent. */
+const HR_GENERIC_TO_HR: Record<string, string> = {
+  coordination_incharge: "hr_coordination_incharge",
+  head: "hr_head",
+  director: "hr_director",
+};
+export function userDesignation(user?: { role?: string; designation?: string | null } | null): string | null {
+  const d = normalizeDesignation(user?.designation);
+  if (user?.role === "hr" && d && HR_GENERIC_TO_HR[d]) return HR_GENERIC_TO_HR[d];
+  return d;
+}
+
 /**
  * Normalizes user designation string from API or token.
  */
@@ -151,30 +163,30 @@ export function isAssistantDirector(user?: PortalUser | null): boolean {
 
 export function isDepartmentMember(user?: PortalUser | null): boolean {
   if (!user) return false;
-  return user.role === "member" || normalizeDesignation(user.designation) === "member";
+  return user.role === "member" || userDesignation(user) === "member";
 }
 
 export function isHRHead(user?: PortalUser | null): boolean {
   if (!user) return false;
   if (user.role === "super_admin") return true;
-  return user.role === "hr" && normalizeDesignation(user.designation) === "hr_head";
+  return user.role === "hr" && userDesignation(user) === "hr_head";
 }
 
 export function isHRDirector(user?: PortalUser | null): boolean {
   if (!user) return false;
   if (user.role === "super_admin") return true;
-  return user.role === "hr" && normalizeDesignation(user.designation) === "hr_director";
+  return user.role === "hr" && userDesignation(user) === "hr_director";
 }
 
 export function isHRCoordinationIncharge(user?: PortalUser | null): boolean {
   if (!user) return false;
   if (user.role === "super_admin") return true;
-  return user.role === "hr" && normalizeDesignation(user.designation) === "hr_coordination_incharge";
+  return user.role === "hr" && userDesignation(user) === "hr_coordination_incharge";
 }
 
 export function isHRMember(user?: PortalUser | null): boolean {
   if (!user) return false;
-  return user.role === "hr" && ["hr_member", "hr_assistant", "member"].includes(normalizeDesignation(user.designation) || "");
+  return user.role === "hr" && ["hr_member", "hr_assistant", "member"].includes(userDesignation(user) || "");
 }
 
 /**
@@ -186,7 +198,7 @@ export function canManageRecruitment(user?: PortalUser | null): boolean {
   if (!user) return false;
   if (user.role === "super_admin") return true;
   if (user.role !== "hr") return false;
-  const desig = normalizeDesignation(user.designation);
+  const desig = userDesignation(user);
   return ["hr_head", "hr_director", "hr_coordination_incharge"].includes(desig || "");
 }
 
@@ -199,7 +211,7 @@ export function canExportHRData(user?: PortalUser | null): boolean {
   if (!user) return false;
   if (user.role === "super_admin") return true;
   if (user.role !== "hr") return false;
-  const desig = normalizeDesignation(user.designation);
+  const desig = userDesignation(user);
   return ["hr_head", "hr_director", "hr_coordination_incharge"].includes(desig || "");
 }
 
@@ -212,7 +224,7 @@ export function canSendDepartmentAnnouncements(user?: PortalUser | null): boolea
   if (!user) return false;
   if (user.role === "super_admin") return true;
   if (user.role !== "hr") return false;
-  const desig = normalizeDesignation(user.designation);
+  const desig = userDesignation(user);
   return desig === "hr_coordination_incharge";
 }
 
@@ -242,7 +254,7 @@ export function canApproveTasks(user?: PortalUser | null, targetDepartment?: str
   if (!user) return false;
   if (user.role === "super_admin") return true;
   const currentRole = user.activeRole || user.role;
-  const desig = normalizeDesignation(user.activeDesignation || user.designation);
+  const desig = userDesignation({ role: user.role, designation: user.activeDesignation || user.designation });
   if (!OPERATIONAL_ROLES.includes(currentRole as TechnicalRole)) return false;
   if (!["head", "head_of_punjab", "head_of_sindh", "director", "director_graphics"].includes(desig || "")) return false;
   const userDept = user.activeDepartment || user.department;
@@ -259,7 +271,7 @@ export function canApproveTasks(user?: PortalUser | null, targetDepartment?: str
 export function canRecommendTasks(user?: PortalUser | null, targetDepartment?: string): boolean {
   if (!user) return false;
   if (user.role === "super_admin") return true;
-  const desig = normalizeDesignation(user.designation);
+  const desig = userDesignation(user);
   if (!OPERATIONAL_ROLES.includes(user.role as TechnicalRole)) return false;
   if (!["head", "director", "assistant_director"].includes(desig || "")) return false;
   if (targetDepartment && user.department) {
@@ -275,7 +287,7 @@ export function canRecommendTasks(user?: PortalUser | null, targetDepartment?: s
 export function canApproveLeaves(user?: PortalUser | null, targetDepartment?: string): boolean {
   if (!user) return false;
   if (user.role === "super_admin") return true;
-  const desig = normalizeDesignation(user.designation);
+  const desig = userDesignation(user);
   if (OPERATIONAL_ROLES.includes(user.role as TechnicalRole)) {
     if (!["head", "director"].includes(desig || "")) return false;
     if (targetDepartment && user.department) {
@@ -297,7 +309,7 @@ export function canPerformAdminPasswordReset(user?: PortalUser | null): boolean 
   if (!user) return false;
   if (user.role === "super_admin") return true;
   if (user.role === "hr") {
-    const desig = normalizeDesignation(user.designation);
+    const desig = userDesignation(user);
     return desig === "hr_head" || desig === "hr_coordination_incharge";
   }
   return false;
@@ -342,7 +354,7 @@ export function canPublishMediaGallery(user?: PortalUser | null): boolean {
 export function isMediaWebsitePublisher(user?: PortalUser | null): boolean {
   if (!user) return false;
   const role = user.activeRole || user.role;
-  const desig = normalizeDesignation(user.activeDesignation || user.designation);
+  const desig = userDesignation({ role: user.role, designation: user.activeDesignation || user.designation });
   return role === "dept_media" && ["head", "director", "director_graphics"].includes(desig || "");
 }
 
@@ -357,7 +369,7 @@ export function canFinalApproveTask(user?: PortalUser | null, originalDepartment
   if (!user) return false;
   if (user.role === "super_admin") return true;
   const currentRole = user.activeRole || user.role;
-  const desig = normalizeDesignation(user.activeDesignation || user.designation);
+  const desig = userDesignation({ role: user.role, designation: user.activeDesignation || user.designation });
   if (!OPERATIONAL_ROLES.includes(currentRole as TechnicalRole)) return false;
   if (!["head", "head_of_punjab", "head_of_sindh", "director", "director_graphics"].includes(desig || "")) return false;
   const userDept = user.activeDepartment || user.department;
@@ -384,7 +396,7 @@ export function canCreateAccounts(user?: PortalUser | null): boolean {
   if (!user) return false;
   if (user.role === "super_admin") return true;
   if (user.role === "hr") {
-    const desig = normalizeDesignation(user.designation);
+    const desig = userDesignation(user);
     return desig === "hr_head" || desig === "hr_director" || desig === "hr_coordination_incharge";
   }
   return false;

@@ -6,7 +6,7 @@ import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
-import { getDesignationDisplayName } from "@/lib/authorization";
+import { getDesignationDisplayName, canManageRecruitment } from "@/lib/authorization";
 import { usePortalUI } from "@/components/portal/PortalUI";
 import {
   LayoutDashboard,
@@ -102,6 +102,7 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
         { label: "Candidate Pipeline", href: "/portal/hr?tab=recruitment", icon: ClipboardList },
         { label: "Campaigns & Openings", href: "/portal/hr?tab=campaigns", icon: Briefcase },
         { label: "Staff Directory", href: "/portal/hr?tab=employees", icon: Users },
+        ...(canManageRecruitment(user) ? [{ label: "All Departments", href: "/portal/hr?tab=departments", icon: Building2 }] : []),
         { label: "Leave Management", href: "/portal/hr?tab=leaves", icon: Calendar },
         { label: "Export HR Data", href: "/portal/hr?tab=export", icon: Download },
         { label: "Media Bank", href: "/portal/media", icon: ImageIcon },

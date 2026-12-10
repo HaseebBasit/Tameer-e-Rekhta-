@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { API_BASE, fetchWithAuth } from "@/lib/api";
 import { usePortalUI, SectionHeader, SidePanel, readApi } from "@/components/portal/PortalUI";
 import { LettersSection } from "@/components/portal/LettersSection";
+import { OrgDepartmentsView } from "@/components/portal/OrgDepartmentsView";
 import {
   Users,
   Briefcase,
@@ -212,7 +213,8 @@ const HR_SECTION_TITLES: Record<string, { title: string; description?: string }>
   leaves: { title: "Leave Management", description: "Review leave requests routed to HR." },
   export: { title: "Export HR Data", description: "Download applications and leave records." },
   announcements: { title: "Announcements", description: "Official department-wide announcements." },
-  letters: { title: "Letters", description: "Private letters between HR leadership and HR team members." },
+  letters: { title: "Letters", description: "HR leadership can write a private letter to any member of the organisation." },
+  departments: { title: "All Departments", description: "Read-only view of every department: members, tasks and leaves." },
 };
 
 function HRDashboardContent() {
@@ -2046,6 +2048,7 @@ function HRDashboardContent() {
 
       {/* TAB 7: DEPARTMENT ANNOUNCEMENTS */}
       {activeTab === "letters" && <LettersSection />}
+      {activeTab === "departments" && <OrgDepartmentsView />}
 
       {activeTab === "announcements" && (
         <div className="space-y-6">
