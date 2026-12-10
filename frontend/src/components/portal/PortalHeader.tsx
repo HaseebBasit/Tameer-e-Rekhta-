@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { getDesignationDisplayName } from "@/lib/authorization";
-import { API_BASE } from "@/lib/api";
+import { fetchWithAuth } from "@/lib/api";
 import { DepartmentSwitcher } from "./DepartmentSwitcher";
 import {
   Search,
@@ -85,7 +85,7 @@ export function PortalHeader({ onOpenMobileSidebar }: HeaderProps) {
   const fetchNotifications = useCallback(async () => {
     if (!user) return;
     try {
-      const res = await fetch(`${API_BASE}/notifications`, {
+      const res = await fetchWithAuth(`/notifications`, {
         method: "GET",
         headers: { "X-Requested-With": "XMLHttpRequest" },
         credentials: "include",
@@ -125,7 +125,7 @@ export function PortalHeader({ onOpenMobileSidebar }: HeaderProps) {
 
   const markAllRead = async () => {
     try {
-      await fetch(`${API_BASE}/notifications/read-all`, {
+      await fetchWithAuth(`/notifications/read-all`, {
         method: "PATCH",
         headers: { "X-Requested-With": "XMLHttpRequest" },
         credentials: "include",
@@ -137,7 +137,7 @@ export function PortalHeader({ onOpenMobileSidebar }: HeaderProps) {
 
   const markSingleRead = async (id: string, link?: string) => {
     try {
-      await fetch(`${API_BASE}/notifications/${id}/read`, {
+      await fetchWithAuth(`/notifications/${id}/read`, {
         method: "PATCH",
         headers: { "X-Requested-With": "XMLHttpRequest" },
         credentials: "include",

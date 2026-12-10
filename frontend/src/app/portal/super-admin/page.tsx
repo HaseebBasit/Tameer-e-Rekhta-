@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { API_BASE, fetchWithAuth } from "@/lib/api";
+import { fetchWithAuth } from "@/lib/api";
 import {
   Users,
   Building2,
@@ -405,7 +405,7 @@ function SuperAdminDashboardContent() {
       setLoading(true);
       setError(null);
 
-      const res = await fetch(`${API_BASE}/super-admin/overview`, {
+      const res = await fetchWithAuth(`/super-admin/overview`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -429,7 +429,7 @@ function SuperAdminDashboardContent() {
 
   const fetchUsers = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/super-admin/users`, {
+      const res = await fetchWithAuth(`/super-admin/users`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -442,7 +442,7 @@ function SuperAdminDashboardContent() {
 
   const fetchAssessments = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/assessments`, {
+      const res = await fetchWithAuth(`/assessments`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -455,7 +455,7 @@ function SuperAdminDashboardContent() {
 
   const fetchTasks = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/tasks`, {
+      const res = await fetchWithAuth(`/tasks`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -468,7 +468,7 @@ function SuperAdminDashboardContent() {
 
   const fetchLeaves = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/super-admin/leaves`, {
+      const res = await fetchWithAuth(`/super-admin/leaves`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -488,7 +488,7 @@ function SuperAdminDashboardContent() {
           }
         }
       } else {
-        const hrRes = await fetch(`${API_BASE}/hr/leaves`, {
+        const hrRes = await fetchWithAuth(`/hr/leaves`, {
           credentials: "include",
           headers: { "X-Requested-With": "XMLHttpRequest" },
         });
@@ -523,7 +523,7 @@ function SuperAdminDashboardContent() {
     try {
       setSubmittingReview(true);
       let success = false;
-      const res = await fetch(`${API_BASE}/super-admin/leaves/${leaveId}/review`, {
+      const res = await fetchWithAuth(`/super-admin/leaves/${leaveId}/review`, {
         method: "PATCH",
         credentials: "include",
         headers: {
@@ -535,7 +535,7 @@ function SuperAdminDashboardContent() {
       if (res.ok) {
         success = true;
       } else {
-        const hrRes = await fetch(`${API_BASE}/hr/leaves/${leaveId}/review`, {
+        const hrRes = await fetchWithAuth(`/hr/leaves/${leaveId}/review`, {
           method: "PATCH",
           credentials: "include",
           headers: {
@@ -577,7 +577,7 @@ function SuperAdminDashboardContent() {
     if (!confirmed) return;
 
     try {
-      const res = await fetch(`${API_BASE}/super-admin/users/${userId}`, {
+      const res = await fetchWithAuth(`/super-admin/users/${userId}`, {
         method: "PATCH",
         credentials: "include",
         headers: {
@@ -599,7 +599,7 @@ function SuperAdminDashboardContent() {
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch(`${API_BASE}/super-admin/users`, {
+      const res = await fetchWithAuth(`/super-admin/users`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -647,7 +647,7 @@ function SuperAdminDashboardContent() {
 
   const handleRegenerateActivation = async (userId: string, userName: string, userEmail: string) => {
     try {
-      const res = await fetch(`${API_BASE}/super-admin/users/${userId}/regenerate-activation`, {
+      const res = await fetchWithAuth(`/super-admin/users/${userId}/regenerate-activation`, {
         method: "POST",
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
@@ -692,7 +692,7 @@ function SuperAdminDashboardContent() {
     });
     if (!confirmed) return;
     try {
-      const res = await fetch(`${API_BASE}/super-admin/users/${userId}/revoke-activation`, {
+      const res = await fetchWithAuth(`/super-admin/users/${userId}/revoke-activation`, {
         method: "POST",
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
@@ -712,7 +712,7 @@ function SuperAdminDashboardContent() {
   const handleBulkGenerateActivations = async () => {
     setBulkGenerating(true);
     try {
-      const res = await fetch(`${API_BASE}/super-admin/users/bulk-generate-activations`, {
+      const res = await fetchWithAuth(`/super-admin/users/bulk-generate-activations`, {
         method: "POST",
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
@@ -743,7 +743,7 @@ function SuperAdminDashboardContent() {
   const handleDownloadDepartmentPdf = async (deptCode: string, filename: string) => {
     setDownloadingDept(deptCode);
     try {
-      const res = await fetch(`${API_BASE}/super-admin/export-activation-pdf`, {
+      const res = await fetchWithAuth(`/super-admin/export-activation-pdf`, {
         method: "POST",
         credentials: "include",
         headers: {

@@ -62,6 +62,18 @@ export function setSessionToken(token: string | null): void {
   inMemoryAccessToken = token || null;
 }
 
+/**
+ * Developer impersonation (in memory only, max 15 min). While set, every API call is made
+ * as the impersonated user and no silent refresh is attempted (that would restore the developer).
+ */
+let impersonationToken: string | null = null;
+export function setImpersonationToken(token: string | null): void {
+  impersonationToken = token || null;
+}
+export function getImpersonationToken(): string | null {
+  return impersonationToken;
+}
+
 export function clearSessionToken(): void {
   inMemoryAccessToken = null;
 }
@@ -135,7 +147,7 @@ export async function fetchWithAuth(
     }
   }
 
-  const token = getSessionToken();
+  const token = impersonationToken || getSessionToken();
   const headers = new Headers(options.headers || {});
 
   if (!headers.has("Content-Type") && options.body && typeof options.body === "string") {
@@ -147,7 +159,9 @@ export async function fetchWithAuth(
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
   }
-  if (!headers.has("X-Department-Context") && typeof window !== "undefined") {
+  if (impersonationToken) {
+    headers.set("Authorization", `Bearer ${impersonationToken}`);
+  } else if (!headers.has("X-Department-Context") && typeof window !== "undefined") {
     try {
       const activeDept = localStorage.getItem("rekhta_active_dept");
       if (activeDept) {
@@ -170,6 +184,7 @@ export async function fetchWithAuth(
 
   if (
     response.status === 401 &&
+    !impersonationToken &&
     hasPriorSession &&
     !url.includes("/auth/refresh") &&
     !url.includes("/auth/login") &&

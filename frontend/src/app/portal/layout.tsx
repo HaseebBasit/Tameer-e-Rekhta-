@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { ImpersonationBanner } from "@/components/portal/ImpersonationBanner";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { PortalSidebar } from "@/components/portal/PortalSidebar";
@@ -65,6 +66,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       {/* Main Content Area with Header and Scrollable Content */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
         <EmergencyAccessBanner />
+        <ImpersonationBanner />
         <PortalHeader onOpenMobileSidebar={() => setMobileSidebarOpen(true)} />
         <main className="portal-main portal-scroll flex-1 p-3 sm:p-5 md:p-6 lg:p-8 overflow-y-auto overflow-x-hidden min-h-0">
           <div className="w-full max-w-[1400px] mx-auto">{children}</div>

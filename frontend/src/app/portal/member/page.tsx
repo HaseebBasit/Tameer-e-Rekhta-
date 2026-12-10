@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { API_BASE, fetchWithAuth } from "@/lib/api";
+import { fetchWithAuth } from "@/lib/api";
 import {
   CheckSquare,
   Clock,
@@ -117,7 +117,7 @@ function MemberDashboardContent() {
   const fetchMyLeaves = useCallback(async () => {
     if (!user) return;
     try {
-      const res = await fetch(`${API_BASE}/hr/leaves/my`, {
+      const res = await fetchWithAuth(`/hr/leaves/my`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -146,7 +146,7 @@ function MemberDashboardContent() {
 
   const handleStartTask = async (taskId: string) => {
     try {
-      const res = await fetch(`${API_BASE}/tasks/${taskId}/status`, {
+      const res = await fetchWithAuth(`/tasks/${taskId}/status`, {
         method: "PATCH",
         credentials: "include",
         headers: {
@@ -176,7 +176,7 @@ function MemberDashboardContent() {
     setSubmittingWork(true);
 
     try {
-      const res = await fetch(`${API_BASE}/tasks/${taskId}/submit`, {
+      const res = await fetchWithAuth(`/tasks/${taskId}/submit`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -223,7 +223,7 @@ function MemberDashboardContent() {
 
     setSubmittingLeave(true);
     try {
-      const res = await fetch(`${API_BASE}/hr/leaves`, {
+      const res = await fetchWithAuth(`/hr/leaves`, {
         method: "POST",
         credentials: "include",
         headers: {

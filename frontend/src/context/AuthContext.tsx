@@ -1,8 +1,8 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { API_BASE, getApiBaseUrl, fetchWithAuth, setSessionToken, clearSessionToken } from "@/lib/api";
+import { API_BASE, getApiBaseUrl, fetchWithAuth, setSessionToken, clearSessionToken, setImpersonationToken } from "@/lib/api";
 
 export interface DepartmentMembership {
   department: string;
@@ -97,6 +97,9 @@ interface AuthContextType {
   logout: () => Promise<void>;
   clearError: () => void;
   getDashboardRoute: (role?: string) => string;
+  impersonation: { targetName: string; targetEmail: string; actorName: string; reason: string; expiresAt: number } | null;
+  startImpersonation: (token: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+  stopImpersonation: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -133,6 +136,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
+  const impersonationActiveRef = useRef<(() => void) | null>(null);
+  const stopImpersonationRef = useRef<(() => void) | null>(null);
 
   // Attempt to restore user session on mount via HTTP-only cookie
   useEffect(() => {
@@ -476,6 +481,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const logout = useCallback(async () => {
+    // Inside an impersonated account, "log out" just returns to the developer.
+    if (impersonationActiveRef.current) {
+      impersonationActiveRef.current();
+      return;
+    }
     try {
       await fetchWithAuth("/auth/logout", {
         method: "POST",
@@ -492,6 +502,63 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       router.push("/portal/login");
     }
   }, [router]);
+
+  // ---- Developer impersonation (in memory, max 15 minutes) ----
+  const [impersonation, setImpersonation] = useState<AuthContextType["impersonation"]>(null);
+  useEffect(() => {
+    impersonationActiveRef.current = impersonation ? () => stopImpersonationRef.current?.() : null;
+  }, [impersonation]);
+  const developerUserRef = useRef<any>(null);
+  const impersonationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const stopImpersonation = useCallback(() => {
+    if (impersonationTimer.current) clearTimeout(impersonationTimer.current);
+    impersonationTimer.current = null;
+    setImpersonationToken(null);
+    setImpersonation(null);
+    if (developerUserRef.current) setUser(developerUserRef.current);
+    developerUserRef.current = null;
+    router.push("/portal/developer?tab=impersonate");
+  }, [router]);
+
+  stopImpersonationRef.current = stopImpersonation;
+
+  const startImpersonation = useCallback(
+    async (token: string, reason: string) => {
+      const developer = user;
+      setImpersonationToken(token);
+      try {
+        const res = await fetchWithAuth("/auth/me");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.user) {
+          setImpersonationToken(null);
+          return { success: false, error: data?.error || "Could not open that account." };
+        }
+        let expiresAt = Date.now() + 15 * 60 * 1000;
+        try {
+          const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+          if (payload?.exp) expiresAt = payload.exp * 1000;
+        } catch {}
+        developerUserRef.current = developer;
+        setUser(data.user);
+        setImpersonation({
+          targetName: data.user.name,
+          targetEmail: data.user.email,
+          actorName: developer?.name || "Developer",
+          reason,
+          expiresAt,
+        });
+        if (impersonationTimer.current) clearTimeout(impersonationTimer.current);
+        impersonationTimer.current = setTimeout(() => stopImpersonation(), Math.max(0, expiresAt - Date.now()));
+        router.push(getDashboardForRole(data.user.role));
+        return { success: true };
+      } catch {
+        setImpersonationToken(null);
+        return { success: false, error: "Network error while opening the account." };
+      }
+    },
+    [user, router, stopImpersonation]
+  );
 
   const clearError = useCallback(() => setError(null), []);
 
@@ -563,6 +630,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         clearError,
         getDashboardRoute,
+        impersonation,
+        startImpersonation,
+        stopImpersonation,
       }}
     >
       {children}

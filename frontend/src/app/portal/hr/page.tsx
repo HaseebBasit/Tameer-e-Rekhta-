@@ -475,7 +475,7 @@ function HRDashboardContent() {
       setError(null);
 
       // 1. Fetch Overview & Metrics
-      const resOverview = await fetch(`${API_BASE}/hr/overview`, {
+      const resOverview = await fetchWithAuth(`/hr/overview`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -489,7 +489,7 @@ function HRDashboardContent() {
       }
 
       // 2. Fetch Applications
-      const resApps = await fetch(`${API_BASE}/hr/applications`, {
+      const resApps = await fetchWithAuth(`/hr/applications`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -499,7 +499,7 @@ function HRDashboardContent() {
       }
 
       // 3. Fetch Employees
-      const resEmps = await fetch(`${API_BASE}/hr/employees`, {
+      const resEmps = await fetchWithAuth(`/hr/employees`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -509,7 +509,7 @@ function HRDashboardContent() {
       }
 
       // 4. Fetch Leaves
-      const resLeaves = await fetch(`${API_BASE}/hr/leaves`, {
+      const resLeaves = await fetchWithAuth(`/hr/leaves`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -519,7 +519,7 @@ function HRDashboardContent() {
       }
 
       // 5. Fetch Announcements
-      const resAnn = await fetch(`${API_BASE}/hr/announcements`, {
+      const resAnn = await fetchWithAuth(`/hr/announcements`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -529,7 +529,7 @@ function HRDashboardContent() {
       }
 
       // 6. Fetch Accounts (Phase D.2.2.6)
-      const resAccs = await fetch(`${API_BASE}/hr/accounts`, {
+      const resAccs = await fetchWithAuth(`/hr/accounts`, {
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
       });
@@ -554,7 +554,7 @@ function HRDashboardContent() {
     setCreatingAccount(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/hr/accounts`, {
+      const res = await fetchWithAuth(`/hr/accounts`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -605,7 +605,7 @@ function HRDashboardContent() {
   const handleRegenerateActivation = async (accountId: string, accountName: string, accountEmail: string) => {
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/hr/accounts/${accountId}/regenerate-activation`, {
+      const res = await fetchWithAuth(`/hr/accounts/${accountId}/regenerate-activation`, {
         method: "POST",
         credentials: "include",
         headers: { "X-Requested-With": "XMLHttpRequest" },
@@ -648,7 +648,7 @@ function HRDashboardContent() {
     e.preventDefault();
     if (!newCampaignTitle || !newCampaignDesc) return;
     try {
-      const res = await fetch(`${API_BASE}/hr/campaigns`, {
+      const res = await fetchWithAuth(`/hr/campaigns`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -683,7 +683,7 @@ function HRDashboardContent() {
   // Handle Application Status Update
   const handleUpdateAppStatus = async (appId: string, status: string, notes?: string) => {
     try {
-      const res = await fetch(`${API_BASE}/hr/applications/${appId}/status`, {
+      const res = await fetchWithAuth(`/hr/applications/${appId}/status`, {
         method: "PATCH",
         credentials: "include",
         headers: {
@@ -713,7 +713,7 @@ function HRDashboardContent() {
     if (!selectedApp || !interviewDate) return;
     const appId = selectedApp._id || selectedApp.id;
     try {
-      const res = await fetch(`${API_BASE}/hr/applications/${appId}/interview`, {
+      const res = await fetchWithAuth(`/hr/applications/${appId}/interview`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -747,7 +747,7 @@ function HRDashboardContent() {
     if (!selectedApp) return;
     const appId = selectedApp._id || selectedApp.id;
     try {
-      const res = await fetch(`${API_BASE}/hr/applications/${appId}/onboard`, {
+      const res = await fetchWithAuth(`/hr/applications/${appId}/onboard`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -779,7 +779,7 @@ function HRDashboardContent() {
     if (!selectedLeave) return;
     const leaveId = selectedLeave._id || selectedLeave.id;
     try {
-      const res = await fetch(`${API_BASE}/hr/leaves/${leaveId}/review`, {
+      const res = await fetchWithAuth(`/hr/leaves/${leaveId}/review`, {
         method: "PATCH",
         credentials: "include",
         headers: {
@@ -811,7 +811,7 @@ function HRDashboardContent() {
     if (!selectedApp || !assignInterviewerId) return;
     const appId = selectedApp._id || selectedApp.id;
     try {
-      const res = await fetch(`${API_BASE}/hr/applications/${appId}/assign-interviewer`, {
+      const res = await fetchWithAuth(`/hr/applications/${appId}/assign-interviewer`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -846,7 +846,7 @@ function HRDashboardContent() {
     if (!selectedApp) return;
     const appId = selectedApp._id || selectedApp.id;
     try {
-      const res = await fetch(`${API_BASE}/hr/applications/${appId}/interview-feedback`, {
+      const res = await fetchWithAuth(`/hr/applications/${appId}/interview-feedback`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -878,7 +878,7 @@ function HRDashboardContent() {
     if (!selectedApp) return;
     const appId = selectedApp._id || selectedApp.id;
     try {
-      const res = await fetch(`${API_BASE}/hr/applications/${appId}/decision`, {
+      const res = await fetchWithAuth(`/hr/applications/${appId}/decision`, {
         method: "POST",
         credentials: "include",
         headers: {
@@ -909,7 +909,7 @@ function HRDashboardContent() {
     if (!announcementTitle || !announcementMsg) return;
     try {
       setSendingAnnouncement(true);
-      const res = await fetch(`${API_BASE}/hr/announcements`, {
+      const res = await fetchWithAuth(`/hr/announcements`, {
         method: "POST",
         credentials: "include",
         headers: {

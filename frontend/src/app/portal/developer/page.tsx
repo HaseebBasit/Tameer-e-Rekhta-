@@ -49,10 +49,12 @@ interface DiagnosticsData {
 export default function DeveloperDashboardPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, startImpersonation, impersonation } = useAuth();
 
-  const initialTab = searchParams.get("tab") || "diagnostics";
-  const [activeTab, setActiveTab] = useState<string>(initialTab);
+  // The tab always follows the URL so sidebar links (e.g. ?tab=impersonate) open the right section.
+  const activeTab = searchParams.get("tab") || "diagnostics";
+  const setActiveTab = (tab: string) =>
+    router.replace(tab === "diagnostics" ? "/portal/developer" : `/portal/developer?tab=${tab}`, { scroll: false });
 
   // Diagnostics State
   const [diagnostics, setDiagnostics] = useState<DiagnosticsData | null>(null);
@@ -69,14 +71,15 @@ export default function DeveloperDashboardPage() {
 
   // Enforce Developer role authorization
   useEffect(() => {
-    if (!authLoading) {
+    // While inside another account, the impersonation flow handles navigation itself.
+    if (!authLoading && !impersonation) {
       if (!user) {
         router.push("/portal/login");
       } else if (user.role !== "developer") {
         router.push("/portal/unauthorized");
       }
     }
-  }, [user, authLoading, router]);
+  }, [user, authLoading, router, impersonation]);
 
   const loadDiagnostics = useCallback(async () => {
     setLoadingDiag(true);
@@ -456,14 +459,15 @@ export default function DeveloperDashboardPage() {
                     {copiedToken ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
                     {copiedToken ? "Token Copied!" : "Copy Bearer Token"}
                   </button>
-                  <a
-                    href={`/portal/department`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  <button
+                    onClick={async () => {
+                      const r = await startImpersonation(impResult.impersonationToken, impersonationReason.trim());
+                      if (!r.success) setImpError(r.error || "Could not open that account.");
+                    }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
                   >
-                    Open Workspace <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                    Enter account (15 min) <ExternalLink className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             )}

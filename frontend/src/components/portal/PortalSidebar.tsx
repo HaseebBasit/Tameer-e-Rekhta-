@@ -175,6 +175,7 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
   };
 
   const roleDisplayName = (() => {
+    if (isDeveloper) return "Developer";
     if (isSuperAdmin) return "Super Admin";
     if (isHR) return "HR Portal";
     if (isFinance) return "Finance Officer";
