@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo, Suspense } from "reac
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
-import { fetchWithAuth, getSessionToken } from "@/lib/api";
+import { fetchWithAuth, getSessionToken, getImpersonationToken } from "@/lib/api";
 import { canPublishMediaGallery, isMediaWebsitePublisher, normalizeDesignation, getDesignationDisplayName } from "@/lib/authorization";
 import { usePortalUI, SectionHeader } from "@/components/portal/PortalUI";
 import { MediaRequestsQueue } from "@/components/portal/MediaHandoffs";
@@ -508,7 +508,7 @@ function MediaDashboardContent() {
           if (isDirectDriveUpload) {
             xhr.withCredentials = true;
             xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
-            const sessionToken = getSessionToken();
+            const sessionToken = getImpersonationToken() || getSessionToken();
             if (sessionToken) {
               xhr.setRequestHeader("Authorization", `Bearer ${sessionToken}`);
             }
@@ -587,7 +587,7 @@ function MediaDashboardContent() {
               throw chunkErr;
             }
             attempts++;
-            const sessionToken = getSessionToken();
+            const sessionToken = getImpersonationToken() || getSessionToken();
             const stRes = await fetch(statusUrl, {
               method: "GET",
               credentials: "include",
