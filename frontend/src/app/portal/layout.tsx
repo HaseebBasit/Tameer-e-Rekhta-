@@ -20,7 +20,15 @@ const PUBLIC_PORTAL_ROUTES = [
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, loading } = useAuth();
+  const { user, loading, impersonation } = useAuth();
+
+  // A developer outside an impersonation session (e.g. after refresh or expiry) belongs on the console,
+  // not on another role's page where every request would be refused.
+  useEffect(() => {
+    if (!loading && user?.role === "developer" && !impersonation && pathname && !pathname.startsWith("/portal/developer") && !pathname.startsWith("/portal/login")) {
+      router.replace("/portal/developer?tab=impersonate");
+    }
+  }, [loading, user, impersonation, pathname, router]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   const isPublicAuthPage = PUBLIC_PORTAL_ROUTES.includes(pathname);
