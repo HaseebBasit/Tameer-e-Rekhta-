@@ -98,7 +98,7 @@ export function LettersSection() {
     if (!chosen) return notify("Choose who the letter is for.", "error");
     const { confirmed } = await confirm({
       title: `Send this letter to ${chosen.name}?`,
-      message: `Only ${chosen.name} will be able to read it. Nobody else in the organisation can see it.`,
+      message: `Only ${chosen.name} will be able to read it. Other members and heads cannot see it; the Super Admin can, for oversight.`,
       confirmLabel: "Send letter",
     });
     if (!confirmed) return;
@@ -191,7 +191,7 @@ export function LettersSection() {
       ) : view === "write" && canWrite ? (
         <form onSubmit={send} className="bg-white rounded-2xl border border-zinc-200 p-5 sm:p-6 space-y-4 max-w-3xl">
           <div className="flex items-center gap-2 text-xs text-zinc-600 bg-zinc-50 border border-zinc-100 rounded-lg px-3 py-2">
-            <Lock className="w-3.5 h-3.5 shrink-0" /> A letter is private: only the member you choose can read it.
+            <Lock className="w-3.5 h-3.5 shrink-0" /> A letter is private: only the member you choose can read it (the Super Admin can see all letters for oversight).
           </div>
           <label className="block text-sm">
             <span className="font-medium text-zinc-800">To</span>

@@ -40,6 +40,7 @@ import { useAuth } from "@/context/AuthContext";
 import { usePortalUI, SectionHeader, SidePanel, StatusPill, EmptyState, readApi } from "@/components/portal/PortalUI";
 import { fetchWithAuth as apiFetch } from "@/lib/api";
 import { GoogleDriveConnection } from "@/components/portal/GoogleDriveConnection";
+import { AdminLetters } from "@/components/portal/AdminLetters";
 
 interface OverviewStats {
   totalMembers: number;
@@ -1114,6 +1115,13 @@ function SuperAdminDashboardContent() {
             title={deptDetail?.department.name || (deptLoading ? "Loading…" : "Department")}
             description={deptDetail?.department.description || undefined}
             actions={
+              <>
+              <button
+                onClick={() => goTo("letters", { ldept: deptDetail?.department.name || "" })}
+                className="px-3 py-2 bg-white hover:bg-zinc-50 text-zinc-700 text-xs font-medium rounded-lg border border-zinc-200 flex items-center gap-1.5"
+              >
+                Letters of this department
+              </button>
               <button
                 onClick={() => {
                   setNewTaskDept(deptDetail?.department.name || "");
@@ -1123,6 +1131,7 @@ function SuperAdminDashboardContent() {
               >
                 <Plus className="w-3.5 h-3.5" /> New task for this department
               </button>
+              </>
             }
           />
 
@@ -2111,6 +2120,16 @@ function SuperAdminDashboardContent() {
       )}
 
       {/* TAB CONTENT 6: AUDIT LOGS */}
+      {activeTab === "letters" && (
+        <div className="space-y-6">
+          <SectionHeader
+            title="Letters"
+            description="Private letters written by department heads to their members, for every department. Opening a letter is recorded in the audit log."
+          />
+          <AdminLetters key={searchParams.get("ldept") || "all"} initialDepartment={searchParams.get("ldept") || ""} />
+        </div>
+      )}
+
       {activeTab === "integrations" && (
         <div className="space-y-6">
           <SectionHeader title="Google Drive" description="Connect the Google Drive that stores Media Bank uploads and website Gallery pictures." />

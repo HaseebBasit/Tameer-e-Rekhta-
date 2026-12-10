@@ -22,7 +22,9 @@ import {
   Calendar,
   Megaphone,
   Clapperboard,
+  Mail,
 } from "lucide-react";
+import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { usePortalUI, SectionHeader, EmptyState, readApi } from "@/components/portal/PortalUI";
 import { LettersSection } from "@/components/portal/LettersSection";
@@ -373,6 +375,13 @@ function DepartmentDashboardContent() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </button>
+          <Link
+            href="/portal/department?tab=letters"
+            className="px-3.5 py-2 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-lg border border-white/20 transition active:scale-95 flex items-center gap-1.5"
+          >
+            <Mail className="w-3.5 h-3.5" />
+            Letters
+          </Link>
           <button
             onClick={() => setShowCreateTaskModal(true)}
             className="px-4 py-2 bg-[#800F35] hover:bg-[#600B27] text-white text-xs font-semibold rounded-lg shadow-sm transition active:scale-95 flex items-center gap-1.5 border border-[#9F1239]"
@@ -468,7 +477,7 @@ function DepartmentDashboardContent() {
           }
           description={
             activeTab === "letters"
-              ? "Write a private letter to a member of your team. Only that member can read it."
+              ? "Write a private letter to a member of your team. Only that member (and the Super Admin) can read it."
               : activeTab === "media"
               ? "Send submitted work to the Media team and track what comes back."
               : activeTab === "submissions"

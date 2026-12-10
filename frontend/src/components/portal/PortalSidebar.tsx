@@ -89,6 +89,7 @@ export function PortalSidebar({ mobileOpen, onCloseMobile }: PortalSidebarProps)
         { label: "Media Requests", href: "/portal/media?tab=handoffs", icon: Clapperboard },
         { label: "Confidential Grading", href: "/portal/super-admin?tab=assessments", icon: Award, confidential: true },
         { label: "System Audit Logs", href: "/portal/super-admin?tab=audit", icon: ScrollText },
+        { label: "Letters", href: "/portal/super-admin?tab=letters", icon: Mail },
         { label: "Google Drive", href: "/portal/super-admin?tab=integrations", icon: HardDrive },
         { label: "Public Website", href: "/", icon: ExternalLink, isExternal: true },
       ];

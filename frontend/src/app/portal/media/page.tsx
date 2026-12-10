@@ -38,6 +38,7 @@ import {
   Camera,
   Layers,
   Clapperboard,
+  Mail,
   ShieldCheck,
   Lock,
   Download,
@@ -928,6 +929,16 @@ function MediaDashboardContent() {
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh
             </button>
+
+            {isMediaLead && (
+              <a
+                href="/portal/media?tab=letters"
+                className="px-3 py-2 bg-white/10 hover:bg-white/15 text-white text-xs font-semibold rounded-xl border border-white/20 transition flex items-center gap-1.5"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                Letters
+              </a>
+            )}
 
             {isMediaLead && (
               <button
