@@ -441,6 +441,29 @@ function HRDashboardContent() {
     }
   };
 
+  const handleResetPassword = async (emp: EmployeeItem) => {
+    const { confirmed } = await confirm({
+      title: `Reset ${emp.name}'s password?`,
+      message: "A one-time reset link (valid 24 hours) is emailed to them and they are signed out everywhere. The link is also copied for you to share.",
+      confirmLabel: "Send reset link",
+    });
+    if (!confirmed) return;
+    const id = emp._id || emp.id;
+    setHrBusy(`reset-${id}`);
+    try {
+      const { ok, data, error } = await readApi(
+        await fetchWithAuth(`/hr/users/${id}/reset-password`, { method: "POST", body: JSON.stringify({}) })
+      );
+      if (!ok) return notify(error || "Could not reset the password.", "error");
+      if (data.resetUrl) await navigator.clipboard?.writeText(data.resetUrl).catch(() => null);
+      notify(`${data.message || "Reset link issued."} Link copied.`);
+    } catch {
+      notify("Network error while resetting the password.", "error");
+    } finally {
+      setHrBusy(null);
+    }
+  };
+
   const handleSaveInterview = async (appId: string, sendInvite: boolean) => {
     if (!schedDate) return notify("Pick the interview date and time first.", "error");
     if (new Date(schedDate).getTime() < Date.now() - 60_000) return notify("The interview time is in the past.", "error");
@@ -1779,6 +1802,14 @@ function HRDashboardContent() {
                       {canDeleteAccounts && (
                         <td className="py-3 px-4 text-right">
                           {emp.role !== "super_admin" && (emp._id || emp.id) !== user?.id && (
+                            <span className="inline-flex gap-1.5">
+                            <button
+                              onClick={() => handleResetPassword(emp)}
+                              disabled={hrBusy === `reset-${emp._id || emp.id}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-2xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 disabled:opacity-50"
+                            >
+                              <KeyRound className="w-3 h-3" /> Reset password
+                            </button>
                             <button
                               onClick={() => handleDeleteAccount(emp)}
                               disabled={hrBusy === `delete-${emp._id || emp.id}`}
@@ -1786,6 +1817,7 @@ function HRDashboardContent() {
                             >
                               <Trash2 className="w-3 h-3" /> Delete
                             </button>
+                            </span>
                           )}
                         </td>
                       )}

@@ -151,6 +151,7 @@ function MediaDashboardContent() {
   const [uploadFileType, setUploadFileType] = useState<"image" | "video" | "document" | "audio">("image");
   const [uploadTags, setUploadTags] = useState("");
   const [uploadToWebsite, setUploadToWebsite] = useState(false);
+  const [uploadShareDepts, setUploadShareDepts] = useState<string[]>([]);
 
   // Real File Upload & Cloudflare R2 State
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -440,6 +441,7 @@ function MediaDashboardContent() {
   const resetUploadModal = () => {
     setSelectedFile(null);
     setUploadToWebsite(false);
+    setUploadShareDepts([]);
     if (filePreviewUrl) {
       URL.revokeObjectURL(filePreviewUrl);
       setFilePreviewUrl(null);
@@ -626,6 +628,7 @@ function MediaDashboardContent() {
           tags: uploadTags.split(",").map((t) => t.trim()).filter(Boolean),
           publicationStatus: isHeadPublisher ? "published" : "pending_review",
           publishToWebsite: isWebsitePublisher && uploadFileType === "image" && uploadToWebsite,
+          shareWithDepartments: uploadShareDepts,
         }),
       });
 
@@ -1802,6 +1805,33 @@ function MediaDashboardContent() {
                   />
                 </div>
               </div>
+
+              {shareableDepartments.length > 0 && (
+                <div>
+                  <label className="block font-bold text-gray-700 mb-1">Send to departments (optional)</label>
+                  <p className="text-2xs text-gray-500 mb-2">The heads and members of the departments you pick will see this file in their Media Bank.</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {shareableDepartments.map((d) => {
+                      const on = uploadShareDepts.includes(d.name);
+                      return (
+                        <button
+                          type="button"
+                          key={d.name}
+                          disabled={uploadPhase === "uploading" || uploadPhase === "saving"}
+                          onClick={() =>
+                            setUploadShareDepts((prev) => (on ? prev.filter((x) => x !== d.name) : [...prev, d.name]))
+                          }
+                          className={`px-2.5 py-1 rounded-full text-2xs font-semibold border transition ${
+                            on ? "bg-[#800F35] text-white border-[#800F35]" : "bg-white text-gray-700 border-gray-200 hover:border-[#800F35]"
+                          }`}
+                        >
+                          {d.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {isWebsitePublisher && uploadFileType === "image" && (
                 <label className="flex items-start gap-2.5 p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 cursor-pointer">
