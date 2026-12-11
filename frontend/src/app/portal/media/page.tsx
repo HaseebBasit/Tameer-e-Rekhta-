@@ -5,7 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { fetchWithAuth, getSessionToken, getImpersonationToken } from "@/lib/api";
-import { canPublishMediaGallery, isMediaWebsitePublisher, normalizeDesignation, getDesignationDisplayName } from "@/lib/authorization";
+import { canPublishMediaGallery, isMediaWebsitePublisher, isHRCoordinationIncharge, normalizeDesignation, getDesignationDisplayName } from "@/lib/authorization";
 import { usePortalUI, SectionHeader } from "@/components/portal/PortalUI";
 import { MediaRequestsQueue } from "@/components/portal/MediaHandoffs";
 import { LettersSection } from "@/components/portal/LettersSection";
@@ -226,6 +226,8 @@ function MediaDashboardContent() {
   const isHeadPublisher = canPublishMediaGallery(user) || isSuperAdmin;
   const isWebsitePublisher = isMediaWebsitePublisher(user);
   const canViewSharedMediaBank = Boolean(user && user.role !== "developer");
+  // The HR Coordination In-charge uses the whole Media Bank: upload, view everything, share to any department.
+  const canUploadToBank = isAuthorized || isHRCoordinationIncharge(user);
 
   // Default non-Media department recipients straight to the Media Bank gallery tab
   useEffect(() => {
@@ -950,7 +952,7 @@ function MediaDashboardContent() {
               </button>
             )}
 
-            {isAuthorized && (
+            {canUploadToBank && (
               <button
                 onClick={() => setShowUploadModal(true)}
                 className="px-4 py-2 bg-[#D7A84B] hover:bg-[#C2953E] text-[#17243A] text-xs font-bold rounded-xl shadow-md transition flex items-center gap-1.5"
@@ -1000,7 +1002,7 @@ function MediaDashboardContent() {
               : undefined
           }
           actions={
-            isAuthorized && activeTab === "gallery" ? (
+            canUploadToBank && activeTab === "gallery" ? (
               <button
                 onClick={() => setShowUploadModal(true)}
                 className="px-3 py-2 bg-[#800F35] hover:bg-[#6A0C2B] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5"
@@ -1250,7 +1252,7 @@ function MediaDashboardContent() {
                 />
               </div>
 
-              {isAuthorized && (
+              {canUploadToBank && (
                 <button
                   onClick={() => setShowUploadModal(true)}
                   className="px-3.5 py-1.5 bg-[#800F35] hover:bg-[#680C2B] text-white text-xs font-semibold rounded-xl shadow-xs transition flex items-center gap-1.5 whitespace-nowrap"

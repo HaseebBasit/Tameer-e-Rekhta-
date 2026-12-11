@@ -37,6 +37,7 @@ import {
   KeyRound,
   Copy,
   Link2,
+  Trash2,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -45,6 +46,7 @@ import {
   canSendDepartmentAnnouncements,
   canCreateAccounts,
   isHRMember,
+  isHRCoordinationIncharge,
 } from "@/lib/authorization";
 
 interface HRMetrics {
@@ -404,6 +406,36 @@ function HRDashboardContent() {
       notify(data.message || "Candidate assigned.");
     } catch {
       notify("Network error while assigning.", "error");
+    } finally {
+      setHrBusy(null);
+    }
+  };
+
+  const canDeleteAccounts = isHRCoordinationIncharge(user);
+
+  const handleDeleteAccount = async (emp: EmployeeItem) => {
+    const { confirmed } = await confirm({
+      title: `Delete ${emp.name}'s account?`,
+      message: "This permanently removes the account and cannot be undone. Their past tasks and audit history remain.",
+      confirmLabel: "Delete account",
+      tone: "danger",
+      requireText: emp.email,
+    });
+    if (!confirmed) return;
+    const id = emp._id || emp.id;
+    setHrBusy(`delete-${id}`);
+    try {
+      const { ok, data, error } = await readApi(
+        await fetchWithAuth(`/hr/users/${id}`, {
+          method: "DELETE",
+          body: JSON.stringify({ confirmEmail: emp.email }),
+        })
+      );
+      if (!ok) return notify(error || "Could not delete the account.", "error");
+      setEmployees((prev) => prev.filter((e) => (e._id || e.id) !== id));
+      notify(data.message || "Account deleted.");
+    } catch {
+      notify("Network error while deleting the account.", "error");
     } finally {
       setHrBusy(null);
     }
@@ -1718,6 +1750,7 @@ function HRDashboardContent() {
                     <th className="py-3 px-4">Designation</th>
                     <th className="py-3 px-4">Contact</th>
                     <th className="py-3 px-4">Status</th>
+                    {canDeleteAccounts && <th className="py-3 px-4 text-right">Action</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -1743,6 +1776,19 @@ function HRDashboardContent() {
                           {emp.status}
                         </span>
                       </td>
+                      {canDeleteAccounts && (
+                        <td className="py-3 px-4 text-right">
+                          {emp.role !== "super_admin" && (emp._id || emp.id) !== user?.id && (
+                            <button
+                              onClick={() => handleDeleteAccount(emp)}
+                              disabled={hrBusy === `delete-${emp._id || emp.id}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-2xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3 h-3" /> Delete
+                            </button>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
